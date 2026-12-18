@@ -1,6 +1,8 @@
 # AGENTS.md
 
-ohmyrime：基于鼠须管（Squirrel）的 macOS 输入法，加上设置 App「鼠须管设置」和安装脚本。实现细节见 [docs/development.md](docs/development.md)。
+当前项目为 Ripple for Rime（涟漪输入法），GitHub 仓库 Hwen-Yong/ripple-rime。日常构建和启动使用 scripts/ripple.command，停止、状态和重新部署验证分别用 stop、status、test。隔离测试用 scripts/ripple-smoke.sh、scripts/ripple-panel.sh、scripts/ripple-icon-test.sh。开发入口在 tools/ripple/，数据在 build/ripple/，输入法标识符 com.hwen.inputmethod.Ripple，设置标识符 com.hwen.Ripple.Settings。不运行上游正式安装、卸载或注册流程。详见 docs/development.md 的「Ripple 独立开发」。
+
+上游 ohmyrime 基于鼠须管（Squirrel）的 macOS 输入法，加上设置 App「鼠须管设置」和安装脚本。实现细节见 [docs/development.md](docs/development.md)。
 
 ## 约定
 

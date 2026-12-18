@@ -1,7 +1,8 @@
-# ohmyrime 技术文档
+# Ripple for Rime 技术文档
 
-README 只讲安装和设置 App。这里是实现、配置项和开发说明。
+本分支的涟漪输入法使用下方 Ripple 独立开发流程。目录结构之后保留上游 ohmyrime 的实现与发布说明。
 
+- [Ripple 独立开发](#ripple-独立开发)
 - [目录结构](#目录结构)
 - [构建与安装](#构建与安装)
 - [常见问题](#常见问题)
@@ -11,6 +12,35 @@ README 只讲安装和设置 App。这里是实现、配置项和开发说明。
 - [雾凇拼音](#雾凇拼音)
 - [开发](#开发)
 - [发布](#发布)
+
+## Ripple 独立开发
+
+在 Apple 芯片 Mac 上双击 `scripts/ripple.command`，或从仓库根目录执行以下命令。首次准备需要 Python 3.9 以上、Swift 工具链和项目依赖。此工作区已准备好依赖。新检出可按下文先运行 `scripts/build.sh` 取得 librime、Sparkle、Plum、OpenCC 和 `.cache/rime-ice/full.zip`，不运行安装脚本。开发版不依赖已安装的鼠须管。优先使用已完成首次启动的 Xcode，也支持本机 Command Line Tools 的 SwiftUI.State 兼容模式。
+
+| 命令 | 操作 |
+|---|---|
+| `scripts/ripple.command` | 退出本工作区的两个开发进程，编译、签名并打开 Ripple |
+| `scripts/ripple.command build` | 仅停止开发进程并构建 |
+| `scripts/ripple.command open` | 打开已编译的引擎和设置窗口 |
+| `scripts/ripple.command status` | 查看进程和开发窗口大小 |
+| `scripts/ripple.command test` | 在两进程运行且初次部署完成后，要求开发引擎重新部署并检查响应 |
+| `scripts/ripple.command stop` | 只退出本工作区的两个开发进程 |
+| `scripts/ripple-smoke.sh` | 用开发版资源和配置副本验证按键，可在命令后指定按键 |
+| `scripts/ripple-panel.sh` | 在 Mac 图形会话中测试开发版卷轴和面板，图像保存在 build/ripple/panel.*/run 下 |
+
+开发版使用 `build/ripple/` 下的 `Ripple 设置.app` 和 `RippleIME.app`，目录在编译时固定，直接打开也不会回退到正式配置。移动项目后请重新构建。配置与用户词库位于 `Rime/`，首次用雾凇拼音和仓库模板初始化。日志、备份和构建缓存分别在 `Logs/`、`Support/Backups/`、`Cache/`。重新构建保留开发数据，清理整个 build 目录会丢失这些数据。
+
+开发版的设置标识符为 `com.hwen.Ripple.Settings`，引擎和输入源使用 `com.hwen.inputmethod.Ripple`，IMK 连接名为 `Ripple_Connection`，进程间通知使用 `com.hwen.Ripple.dev.` 前缀。开发版不向系统注册、启用或切换输入源，不包含安装器、卸载器、同步或更新入口。打开外观页查看候选框，在其他应用打字仍使用当前系统输入法。隔离针对本地开发流程，不提供操作系统沙箱。不要将正式数据软链接到开发目录或加载未经检查的 Lua 脚本。原版安装、卸载和发布命令仍使用正式路径，不能用于启动开发版。
+
+日常修改 `settings/Sources` 和 `squirrel/sources`。开发专用入口、图标和简化的词库、关于页面位于 `tools/ripple/`。构建脚本只对生成副本替换路径、通知和系统操作，Swift 源码副本在 `build/ripple/RippleSettings` 和 `build/ripple/RippleIME`，不要直接修改。上游代码结构变化导致生成失败时，请检查 `tools/ripple/build.py` 的匹配规则。调试时在 Xcode 的 Debug 菜单附加到 RippleSettings 或 RippleIME。不要运行原 Squirrel scheme 调试开发版。
+
+### 更换 Ripple 输入源图标
+
+在「外观 → 菜单栏输入源 → RIME 图标」选择默认、微风、叶片、键盘，或点「选择文件…」导入透明背景的 PNG、PDF、ICNS（最多 10 MB，PDF 取首页）。图标按透明度生成单色模板，整张不透明的图片会显示成实心矩形。先看浅色和深色预览，再点「应用图标」。取消会撤销尚未应用的选择。恢复时点「恢复默认」后再点「应用图标」。
+
+开发版只替换项目内 RippleIME.app 的 22 × 16 pt 输入源资源，简体和繁体共用。设置程序会在副本上签名、校验，然后交换应用包并重新启动之前运行的开发引擎。自定义图标和选择记录保存在开发引擎包中，常规重新构建会保留，删除该包会丢失选择。开发版未注册系统输入源，实际系统菜单栏仍显示当前输入法图标。「中 / A」状态和应用图标不受影响。
+
+运行 `scripts/ripple-icon-test.sh` 可在临时副本上检查预设、导入、无效文件、签名及还原。实现位于 `tools/ripple/IconSection.swift`、`IconImage.swift`、`MenuIcon.swift`，开发构建脚本将它们接入外观页。
 
 ## 目录结构
 

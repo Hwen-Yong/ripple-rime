@@ -4,3 +4,32 @@
 /.cache/
 /build/
 .DS_Store
+
+# 本机配置、用户词库及同步数据。rime/ 下已跟踪的文件是项目模板。
+*.userdb
+*.userdb.*
+*.reverse.bin
+*.prism.bin
+*.table.bin
+installation.yaml
+user.yaml
+*.custom.yaml
+custom_phrase.txt
+sync/
+.env
+.env.*
+!.env.example
+xcuserdata/
+*.xcuserstate
+
+# 本地编译、调试和打包产物
+DerivedData/
+.build/
+*.app/
+*.dSYM/
+*.o
+*.dylib
+*.pkg
+*.dmg
+__pycache__/
+*.pyc
