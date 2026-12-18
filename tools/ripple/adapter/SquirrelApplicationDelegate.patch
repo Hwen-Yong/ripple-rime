@@ -1,0 +1,129 @@
+--- a/sources/SquirrelApplicationDelegate.swift
++++ b/sources/SquirrelApplicationDelegate.swift
+@@ -19,9 +19,13 @@
+   var config: SquirrelConfig?
+   var panel: SquirrelPanel?
+   var enableNotifications = false
++  /// Set while a deploy asked for by the settings app runs: it saves after every change, so no
++  /// start or success notifications; it hears the outcome from SquirrelDeployDidFinishNotification.
++  var quietDeploy = false
+   var showStatusIcon: Bool = true
+   var statusItem: NSStatusItem?
+-  let updateController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
++  // ohmyrime fork: never start Sparkle, so the official appcast cannot replace this build.
++  let updateController = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+   var supportsGentleScheduledUpdateReminders: Bool {
+     true
+   }
+@@ -81,9 +85,43 @@
+   func deploy() {
+     print("Start maintenance...")
+     self.shutdownRime()
+-    self.startRime(fullCheck: true)
++    let started = self.startRime(fullCheck: true)
+     self.loadSettings()
+-  }
++    if !started {
++      // Nothing changed, so no maintenance and no deploy messages.
++      deployFinished("unchanged")
++    }
++  }
++
++  /// Rebuilds build/squirrel.yaml from squirrel.yaml and squirrel.custom.yaml, and reloads the look,
++  /// without restarting Rime: input sessions, and whatever is being typed, stay. The settings app
++  /// asks for this when only the look changed. Its own cached copy of the config goes first, or
++  /// reading it again would return the old data.
++  func reloadStyle() {
++    print("Reloading the style.")
++    config?.close()
++    let deployed = rimeAPI.deploy_config_file("squirrel.yaml", "config_version")
++    loadSettings()
++    // Input controllers work out their schema's style and the inline options again.
++    NotificationCenter.default.post(name: .squirrelStyleDidReload, object: nil)
++    deployFinished(deployed ? "reloaded" : "failure")
++  }
++
++  /// Tells the settings app how a deploy ended: success, failure, unchanged, or reloaded (the look only).
++  func deployFinished(_ outcome: String) {
++    quietDeploy = false
++    DistributedNotificationCenter.default().postNotificationName(.init("SquirrelDeployDidFinishNotification"), object: outcome, userInfo: nil, deliverImmediately: true)
++  }
++
++  /// The settings app (鼠须管设置), or the user folder if it is not installed.
++  func openSettings() {
++    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.settingsAppIdentifier) {
++      NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
++    } else {
++      openRimeFolder()
++    }
++  }
++  static let settingsAppIdentifier = "im.rime.ohmyrime.settings"
+
+   func syncUserData() {
+     print("Sync user data")
+@@ -158,12 +196,16 @@
+     rimeAPI.setup(&squirrelTraits)
+   }
+
+-  func startRime(fullCheck: Bool) {
++  /// Whether maintenance (a deploy) started.
++  @discardableResult
++  func startRime(fullCheck: Bool) -> Bool {
+     print("Initializing la rime...")
+     rimeAPI.initialize(nil)
+     if rimeAPI.start_maintenance(fullCheck) {
+       _ = rimeAPI.deploy_config_file("squirrel.yaml", "config_version")
+-    }
++      return true
++    }
++    return false
+   }
+
+   func loadSettings() {
+@@ -275,11 +317,17 @@
+   if messageType == "deploy" {
+     switch messageValue {
+     case "start":
+-      SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_start", comment: ""))
++      if !delegate.quietDeploy {
++        SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_start", comment: ""))
++      }
+     case "success":
+-      SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_success", comment: ""))
++      if !delegate.quietDeploy {
++        SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_success", comment: ""))
++      }
++      delegate.deployFinished("success")
+     case "failure":
+       SquirrelApplicationDelegate.showMessage(msgText: NSLocalizedString("deploy_failure", comment: ""))
++      delegate.deployFinished("failure")
+     default:
+       break
+     }
+@@ -411,8 +459,16 @@
+     self.shutdownRime()
+   }
+
+-  func rimeNeedsReload(_: Notification) {
++  /// The object says how: nil deploys, as the menu does; "quiet" deploys without the start and
++  /// success notifications; "style" reloads only the look (reloadStyle).
++  func rimeNeedsReload(_ notification: Notification) {
++    let request = notification.object as? String
++    if request == "style" {
++      reloadStyle()
++      return
++    }
+     print("Reloading rime on demand.")
++    quietDeploy = request == "quiet"
+     self.deploy()
+   }
+
+@@ -453,3 +509,8 @@
+     self.delegate as! SquirrelApplicationDelegate
+   }
+ }
++
++extension Notification.Name {
++  /// Posted in this process after reloadStyle.
++  static let squirrelStyleDidReload = Notification.Name("SquirrelStyleDidReload")
++}

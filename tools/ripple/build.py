@@ -119,7 +119,25 @@ def initialize():
                 raise ValueError(f"Linked development data: {p}")
 
 
-def build(stage, engine):
+def adapt(stage):
+    """Apply the Ripple UI to a scratch copy, never to the official checkout."""
+    target = stage / "adapter"
+    target.mkdir()
+    shutil.copytree(sq / "sources", target / "sources")
+    (target / "data").mkdir()
+    shutil.copy(sq / "data/squirrel.yaml", target / "data")
+    adapter = tools / "adapter"
+    patches = sorted(adapter.glob("*.patch"))
+    # git apply validates all hunks and fails on upstream context changes.
+    run("git", "apply", "--directory", target.relative_to(repo), *patches)
+    scroll = target / "sources/SquirrelScrollMode.swift"
+    if scroll.exists():
+        raise ValueError("Upstream now includes scroll mode. Review Ripple's adapter.")
+    shutil.copy(adapter / scroll.name, scroll)
+    return target
+
+
+def build(stage, engine, adapted):
     name, identifier = ("RippleIME", ime) if engine else ("Ripple 设置", ui)
     exe = "RippleIME" if engine else "RippleSettings"
     app = stage / (name + ".app")
@@ -138,7 +156,7 @@ def build(stage, engine):
         shared = contents / "SharedSupport"
         shutil.copytree(sq / "data/plum", shared)
         shutil.copytree(sq / "data/opencc", shared / "opencc", dirs_exist_ok=True)
-        shutil.copy(sq / "data/squirrel.yaml", shared)
+        shutil.copy(adapted / "data/squirrel.yaml", shared)
         previous = root / "RippleIME.app/Contents/Resources"
         marker = previous / "RippleIconChoice"
         if marker.is_file() and marker.read_text() != "默认":
@@ -164,7 +182,7 @@ def build(stage, engine):
     shutil.copy(stage / "Ripple.icns", resources)
     shutil.copy(sq / "lib/librime.1.dylib", frameworks)
     shutil.copytree(sq / "Frameworks/Sparkle.framework", frameworks / "Sparkle.framework", symlinks=True)
-    sources = [sq / "sources" / (stem + ".swift") for stem in (
+    sources = [adapted / "sources" / (stem + ".swift") for stem in (
         "BridgingFunctions", "InputSource", "MacOSKeyCodes", "ReservedProperty", "SquirrelApplicationDelegate",
         "SquirrelConfig", "SquirrelInputController", "SquirrelPanel", "SquirrelScrollMode", "SquirrelTheme", "SquirrelView")]
     sources += [tools / "Runtime.swift", tools / ("Engine.swift" if engine else "RippleApp.swift")]
@@ -198,6 +216,7 @@ def build(stage, engine):
 initialize()
 with tempfile.TemporaryDirectory(dir=root) as tmp:
     stage = Path(tmp)
+    adapted = adapt(stage)
     icons = stage / "Ripple.iconset"
     icons.mkdir()
     run("swift", tools / "Icon.swift", icons)
@@ -207,7 +226,7 @@ with tempfile.TemporaryDirectory(dir=root) as tmp:
                       for n, suffix, tag in [(16,"",b"icp4"), (32,"",b"icp5"), (32,"@2x",b"icp6"),
                                              (128,"",b"ic07"), (256,"",b"ic08"), (512,"",b"ic09"), (512,"@2x",b"ic10")])
     (stage / "Ripple.icns").write_bytes(chunk(b"icns", images))
-    apps = [build(stage, target) for target in (True, False)]
+    apps = [build(stage, target, adapted) for target in (True, False)]
     for app in apps:
         old = root / app.name
         if old.exists():

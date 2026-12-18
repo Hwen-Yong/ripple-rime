@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
-# 构建 ohmyrime 版鼠须管（Release，本机架构）和「鼠须管设置」。
-# 首次运行会下载官方预编译 librime / Sparkle、plum 默认方案和雾凇拼音（打包进「鼠须管设置」）。
-# 脚本不设置代理：需要的话自己设置 https_proxy 等环境变量，git 和 curl 都会用。
+# 准备官方 Squirrel 依赖并构建独立 Ripple，不运行系统安装器。
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
-# 鼠须管 fork 是子模块（tarnish233/squirrel 的 ohmyrime 分支）：刚 clone 下来时先取下来
+# 首次检出使用主仓库锁定的官方 Squirrel 提交。
 if [ ! -f "$root/squirrel/Makefile" ]; then
   git -C "$root" submodule update --init squirrel
 fi
@@ -19,8 +17,11 @@ if [ ! -f lib/librime.1.dylib ] || [ ! -d Frameworks/Sparkle.framework ] || [ ! 
   bash action-install.sh
 fi
 
-make release ARCHS="$(uname -m)"
-echo "构建完成：$root/squirrel/build/Build/Products/Release/Squirrel.app"
-
-# 设置 App 用鼠须管自己的候选框代码做预览，还要把鼠须管打包进去当安装器，所以跟着鼠须管一起构建
-bash "$root/scripts/build-settings.sh"
+ice="$root/.cache/rime-ice/full.zip"
+if [ ! -f "$ice" ]; then
+  mkdir -p "$(dirname "$ice")"
+  curl -fL --retry 3 --connect-timeout 20 -o "$ice.part" https://github.com/iDvel/rime-ice/releases/latest/download/full.zip
+  unzip -tq "$ice.part"
+  mv "$ice.part" "$ice"
+fi
+exec "$root/scripts/ripple.command" build

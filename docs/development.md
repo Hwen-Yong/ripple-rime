@@ -15,7 +15,7 @@
 
 ## Ripple 独立开发
 
-在 Apple 芯片 Mac 上双击 `scripts/ripple.command`，或从仓库根目录执行以下命令。首次准备需要 Python 3.9 以上、Swift 工具链和项目依赖。此工作区已准备好依赖。新检出可按下文先运行 `scripts/build.sh` 取得 librime、Sparkle、Plum、OpenCC 和 `.cache/rime-ice/full.zip`，不运行安装脚本。开发版不依赖已安装的鼠须管。优先使用已完成首次启动的 Xcode，也支持本机 Command Line Tools 的 SwiftUI.State 兼容模式。
+在 Apple 芯片 Mac 上双击 `scripts/ripple.command`，或从仓库根目录执行以下命令。首次准备需要 Python 3.9 以上、Swift 工具链和项目依赖。新检出先运行 `scripts/build.sh` 取得 librime、Sparkle、Plum、OpenCC 和 `.cache/rime-ice/full.zip`，不运行安装脚本。开发版不依赖已安装的鼠须管。优先使用已完成首次启动的 Xcode，也支持本机 Command Line Tools 的 SwiftUI.State 兼容模式。
 
 | 命令 | 操作 |
 |---|---|
@@ -32,7 +32,7 @@
 
 开发版的设置标识符为 `com.hwen.Ripple.Settings`，引擎和输入源使用 `com.hwen.inputmethod.Ripple`，IMK 连接名为 `Ripple_Connection`，进程间通知使用 `com.hwen.Ripple.dev.` 前缀。开发版不向系统注册、启用或切换输入源，不包含安装器、卸载器、同步或更新入口。打开外观页查看候选框，在其他应用打字仍使用当前系统输入法。隔离针对本地开发流程，不提供操作系统沙箱。不要将正式数据软链接到开发目录或加载未经检查的 Lua 脚本。原版安装、卸载和发布命令仍使用正式路径，不能用于启动开发版。
 
-日常修改 `settings/Sources` 和 `squirrel/sources`。开发专用入口、图标和简化的词库、关于页面位于 `tools/ripple/`。构建脚本只对生成副本替换路径、通知和系统操作，Swift 源码副本在 `build/ripple/RippleSettings` 和 `build/ripple/RippleIME`，不要直接修改。上游代码结构变化导致生成失败时，请检查 `tools/ripple/build.py` 的匹配规则。调试时在 Xcode 的 Debug 菜单附加到 RippleSettings 或 RippleIME。不要运行原 Squirrel scheme 调试开发版。
+日常修改 `settings/Sources` 和 `tools/ripple/`。开发专用入口、图标和简化的词库、关于页面位于 `tools/ripple/`。构建脚本只对生成副本替换路径、通知和系统操作，Swift 源码副本在 `build/ripple/RippleSettings` 和 `build/ripple/RippleIME`，不要直接修改。上游代码结构变化导致生成失败时，请检查 `tools/ripple/build.py` 的匹配规则。调试时在 Xcode 的 Debug 菜单附加到 RippleSettings 或 RippleIME。不要运行原 Squirrel scheme 调试开发版。
 
 ### 更换 Ripple 输入源图标
 
@@ -42,11 +42,39 @@
 
 运行 `scripts/ripple-icon-test.sh` 可在临时副本上检查预设、导入、无效文件、签名及还原。实现位于 `tools/ripple/IconSection.swift`、`IconImage.swift`、`MenuIcon.swift`，开发构建脚本将它们接入外观页。
 
+### 跟踪 Squirrel 上游
+
+Ripple 只跟踪 [rime/squirrel 的 master](https://github.com/rime/squirrel/tree/master)。主仓库锁定精确提交。已有检出首次迁移请运行 `git submodule sync --recursive` 和 `git submodule update --init --recursive --checkout`。新检出运行 `scripts/build.sh` 即可。
+
+构建器将官方源码与默认外观模板复制到临时构建目录，再通过 `git apply` 应用 `tools/ripple/adapter/` 下的适配。补丁冲突会停止构建。请修改主仓库的适配文件，不要编辑子模块。卷轴测试位于 `tools/ripple/tests/main.swift`。适配与测试的原始来源见 README。
+
+| 命令 | 用途 |
+|---|---|
+| `scripts/ripple-squirrel.sh check` | 检查官方 master 的新提交与文件差异，不切换工作树 |
+| `scripts/ripple-squirrel.sh try` | 在没有本地改动时试用官方上游最新的快进提交，更新嵌套子模块，不暂存、不推送 |
+| `scripts/ripple-squirrel.sh restore` | 试用期间恢复主仓库 HEAD 记录的版本，包括嵌套子模块。已暂存指针时先核对暂存区 |
+| `git submodule update --init --recursive --checkout -- squirrel` | 首次检出或拉取已审核的更新后，按主仓库指针同步 |
+
+`.github/dependabot.yml` 进入 GitHub 默认分支并启用 Dependabot 版本更新后，每个工作日北京时间 09:00 检查子模块更新，通过 PR 提议更新指针。没有配置自动合并。检查目标为 .gitmodules 指定的官方 master 分支。
+
+试用前检查变更，尤其是 `action-install.sh`、`Makefile`、嵌套子模块版本及 Swift 接口。若依赖版本有变，先按所选版本重新准备依赖。适配代码放在 Ripple 主仓库中，禁止直接编辑子模块的受控文件。试用或恢复后重新构建并依次运行以下检查，等初次部署完成再执行 test。
+
+```bash
+scripts/ripple.command
+scripts/ripple.command test
+scripts/ripple-icon-test.sh
+scripts/ripple-smoke.sh
+scripts/ripple-panel.sh
+git diff --submodule=log -- squirrel
+```
+
+通过后在主仓库暂存 `squirrel` 指针和适配文件。恢复命令只恢复 Git 管理的版本，编译产物与手工准备的依赖需按对应版本重建。下文涉及维护者向 Squirrel 提交代码的操作属于上游项目的历史说明，不适用于 Ripple。
+
 ## 目录结构
 
 | 路径 | 内容 |
 |---|---|
-| `squirrel/` | 鼠须管 fork，git 子模块：[tarnish233/squirrel](https://github.com/tarnish233/squirrel) 的 `ohmyrime` 分支，见[开发](#开发) |
+| `squirrel/` | 官方 [rime/squirrel](https://github.com/rime/squirrel) 只读子模块，见[跟踪 Squirrel 上游](#跟踪-squirrel-上游) |
 | `settings/` | 「鼠须管设置」（SwiftUI）。它同时是安装器：里面带着鼠须管和雾凇拼音 |
 | `rime/` | Rime 用户配置模板，安装时复制到 `~/Library/Rime`，不覆盖已有文件 |
 | `scripts/` | 脚本，见下表 |
@@ -279,7 +307,7 @@ patch:
   才加。**保存本身也要加**：文件写出去之后要告诉界面一声，不然界面还停在改动那一刻画的
   「保存中…」，设置明明已经生效了，转圈却停不下来（`stateChanged()`）。
 
-和鼠须管之间的接口（`squirrel/` 分支 `ohmyrime`）：
+原项目和鼠须管之间的接口：
 
 | 方向 | 内容 |
 |---|---|
@@ -372,17 +400,7 @@ scripts/rime-ice.sh --offline   # 用 .cache 里上次下载的版本
 
 ## 开发
 
-- `squirrel/` 是子模块，指向 fork [tarnish233/squirrel](https://github.com/tarnish233/squirrel)。在子模块里，remote `origin` 是这个 fork，`upstream` 是 [rime/squirrel](https://github.com/rime/squirrel)。两个分支：
-  - `scroll-mode`：卷轴模式功能和测试，基于上游 master，可以单独提 PR；
-  - `ohmyrime`：在 `scroll-mode` 之上，加上 fork 专用的改动：按实际安装位置注册输入源、关闭 Sparkle 自动更新、液态玻璃外观和预览工具，以及上面[和设置 App 的接口](#怎么生效)。
-- 改了 `squirrel/`：先在子模块里提交并推送到 `origin`，再回到本仓库提交子模块指针（`git add squirrel`）。
-- 测试鼠须管：`scripts/build.sh` 之后运行 `squirrel/tests/scroll_mode/run.sh`。
-  - 它用真实 librime 和临时用户目录，驱动真实的 `SquirrelInputController` / `SquirrelPanel`，检查翻页、展开、选词。
-  - 面板截图输出到 `squirrel/build/scroll-harness/out`。
-- 本机的终端安全软件会扫描新编译程序的首次运行，扫描期间可能直接结束进程（`Killed: 9`，退出码 137）。
-  - `/tmp` 下运行新程序尤其容易被结束，所以测试产物都放在 `build/`。
-  - 脚本遇到 137 会重试。
-- 同步上游：`git -C squirrel fetch upstream && git -C squirrel rebase upstream/master scroll-mode`，再把 `ohmyrime` rebase 到 `scroll-mode`，用 `--force-with-lease` 推送两个分支，最后提交新的子模块指针。
+Ripple 使用[只读子模块流程](#跟踪-squirrel-上游)和独立测试脚本。下方为历史发布说明，不适用于 Ripple。
 
 ## 发布
 

@@ -1,0 +1,68 @@
+--- a/data/squirrel.yaml
++++ b/data/squirrel.yaml
+@@ -40,10 +40,34 @@
+   memorize_size: true
+   # Whether transparent colors stack on each other
+   mutual_exclusive: false
+-  # Whether to use a translucent background. Only visible when background color is transparent
++  # Whether to use a translucent background: the glass material on macOS 26+, a blur before.
++  # With the native color scheme this is the Liquid Glass look: a capsule around one line,
++  # corner_radius around more, border_width / border_height as the padding, a system-blue
++  # capsule highlight with white text, and a veil over the glass in dark mode.
++  # Other color schemes need a transparent back_color for it to show.
+   translucency: false
++  # Glass material on macOS 26+: regular (frosted, easier to read; the Liquid Glass look's
++  # default) | clear (more see-through; the default otherwise)
++  #glass_style: clear
++  # Animate expanding and collapsing the scroll-mode grid (follows "Reduce motion")
++  #motion: false
+   # Enable to show small arrows that indicates if paging up/down is possible
+   show_paging: false
++  # Scroll mode (卷轴模式), for candidate_list_layout: linear with text_orientation: horizontal.
++  # Paging expands the single candidate row into a scrollable grid, one page per row:
++  # ←/→ move by candidate, ↑/↓ and the paging keys move by row keeping the column,
++  # digits select from the highlighted row, and ↑ on the first row collapses the grid.
++  # Each row stays on one line, growing up to 90% of the screen width; past that, the widest
++  # candidates are cut short with an ellipsis.
++  scroll_mode:
++    enable: false
++    # Rows visible while expanded (2-20)
++    max_rows: 5
++    # Tab / Shift+Tab turn pages (rows) while candidates are shown, like WeType;
++    # Shift+Tab on the first row collapses the grid
++    tab_paging: true
++    # Minimum width of a grid column in points, so short candidates line up in even cells
++    #column_width: 0
+
+   corner_radius: 7
+   hilited_corner_radius: 0
+@@ -51,6 +75,8 @@
+   border_width: -2
+   # Space between candidates in stacked layout
+   line_spacing: 5
++  # Space between candidates in linear layout, in points (two spaces of the candidate font if unset)
++  #candidate_spacing: 16
+   # Space between preedit and candidates in non-inline mode
+   spacing: 8
+   # A number greater than 0 renders shadow around high-lighted candidate
+@@ -64,8 +90,10 @@
+   # and %c is replaced by "[label]"
+   candidate_format: '[label]. [candidate] [comment]'
+
+-  # adjust the base line of text
++  # adjust the base line of text (the Liquid Glass look moves the text inside the panel instead)
+   #base_offset: 0
++  # Comma-separated fonts, the first one preferred; 'system' is the system font (SF, with the
++  # system CJK font), 'system-medium' etc. pick a weight, e.g. 'system, PingFang SC'
+   font_face: 'Avenir'
+   font_point: 16
+   #label_font_face: 'Avenir'
+@@ -74,6 +102,8 @@
+   #comment_font_point: 16
+   #preedit_font_face: 'Avenir'
+   #preedit_font_point: 16
++  # Font of the highlighted candidate and its label, such as a heavier weight
++  #hilited_font_face: 'PingFangSC-Medium'
+
+ preset_color_schemes:
+   native:

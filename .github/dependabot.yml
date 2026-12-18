@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Follow the branch declared in .gitmodules. Review and test the gitlink before merging.
+  - package-ecosystem: gitsubmodule
+    directory: "/"
+    schedule:
+      interval: daily
+      time: "09:00"
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 1
