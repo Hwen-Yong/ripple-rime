@@ -1,9 +1,20 @@
 //
-//  Model tests: YAML round trips through librime, the patch editor, and the settings on a copy
-//  of a Rime user folder. Run with scripts/test-settings.sh.
+//  Model tests: YAML round trips through librime, the patch editor, and the settings on repository
+//  templates. Run with scripts/test-settings.sh.
 //
 
 import Foundation
+
+enum Ripple {
+  static let root = URL(fileURLWithPath: CommandLine.arguments[1])
+  static let engine = URL(fileURLWithPath: CommandLine.arguments[2])
+  static let user = root.appending(component: "Rime")
+  static let support = root.appending(component: "Support")
+  static let logs = root.appending(component: "Logs")
+  static let downloads = root.appending(component: "Cache")
+}
+
+@MainActor final class Flag { var value = false }
 
 var failures = 0
 func check(_ condition: @autoclosure () -> Bool, _ message: String, _ detail: @autoclosure () -> String = "") {
@@ -88,9 +99,9 @@ check(top.value("sync_dir")?.scalar == "/Users/me/iCloud Drive/Rime" && top.valu
 try! top.remove("sync_dir")
 check(top.text == "installation_id: \"x\"\nrime_version: 1.17.0\n", "removes a top-level key")
 
-// MARK: - Settings on a copy of the user folder
+// MARK: - Settings on Ripple templates
 
-let sandbox = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+let sandbox = Ripple.user
 RimePaths.userDir = sandbox
 RimePaths.backupDir = sandbox.deletingLastPathComponent().appending(component: "backups")
 print("== settings in \(sandbox.path)")
@@ -98,7 +109,7 @@ MainActor.assumeIsolated {
   let store = SettingsStore()
   store.deploysAfterSaving = false
 
-  check(store.int(store.defaults, "menu/page_size") == 5 && store.enabledSchemas == ["rime_ice"], "reads page size and schemas")
+  check(store.int(store.defaults, "menu/page_size") == 5 && store.enabledSchemas == ["rime_frost"], "reads page size and schemas")
   check(store.look == .liquidGlass && store.fontFamily == "PingFang SC" && store.highlightWeight == "medium", "reads the look and fonts")
   check(store.isPaging(.minusEqual) && !store.isPaging(.commaPeriod), "reads paging keys")
 
@@ -142,24 +153,28 @@ MainActor.assumeIsolated {
   store.set(store.defaults, "menu/page_size", .int(7))
   let pageSizeLine = store.defaults.document.lines.firstIndex { $0.contains("menu/page_size") }
   check(pageSizeLine.map { store.defaults.document.lines[$0 - 1].contains("每页候选数") } == true, "a changed entry stays under its comment")
-  store.setEnabledSchemas(["rime_ice", "double_pinyin_flypy"])
-  check(store.iceSchemas == ["rime_ice", "double_pinyin_flypy"], "rime-ice schemas include enabled 双拼")
+  store.setEnabledSchemas(["rime_frost", "rime_frost_double_pinyin_flypy"])
+  check(store.iceSchemas == ["rime_frost", "rime_frost_double_pinyin_flypy"], "rime-frost schemas include enabled 双拼")
 
   let zh = SettingsStore.fuzzyRules[0]
   store.setFuzzy(zh, true)
-  check(store.isFuzzy(zh) && store.strings(store.schema("double_pinyin_flypy"), "speller/algebra").first == zh.rules[0], "fuzzy rules go first, in both schemas")
+  check(store.isFuzzy(zh) && store.strings(store.schema("rime_frost_double_pinyin_flypy"), "speller/algebra").first == zh.rules[0], "fuzzy rules go first, in both schemas")
   store.setFuzzy(SettingsStore.fuzzyRules[1], true)
   store.setFuzzy(SettingsStore.fuzzyRules[1], false)
   check(store.isFuzzy(zh) && !store.isFuzzy(SettingsStore.fuzzyRules[1]), "others stay as they are")
 
-  check(store.switchDefault("emoji") == 1 && store.switchDefault("traditionalization") == 0, "reads switch defaults")
-  store.setSwitchDefault("emoji", 0)
-  check(store.switchDefault("emoji") == 0 && store.schema("rime_ice").isPatched("switches/@3/reset"), "sets emoji off by index")
+  let switches = store.switches(of: "rime_frost")
+  let emoji = switches.first { $0.name == "emoji" }!
+  let traditional = switches.first { $0.name == "traditionalization" }!
+  check(store.switchDefault("emoji") == (emoji.reset ?? 0) && store.switchDefault("traditionalization") == 0, "reads switch defaults")
+  let toggled = 1 - (emoji.reset ?? 0)
+  store.setSwitchDefault("emoji", toggled)
+  check(store.switchDefault("emoji") == toggled && store.schema("rime_frost").isPatched("switches/@\(emoji.index)/reset"), "sets emoji by schema index")
   store.setSwitchDefault("traditionalization", 0)
-  check(!store.schema("rime_ice").isPatched("switches/@2/reset"), "off for a switch without reset keeps the schema's behavior")
+  check(!store.schema("rime_frost").isPatched("switches/@\(traditional.index)/reset"), "off for a switch without reset keeps the schema's behavior")
 
   // 中文标点下 / 打成「、」：写进 punctuator/half_shape/+，只加这一项，不动别的标点。
-  // 真机的 ~/Library/Rime 可能已经打开过，先关掉，从一个确定的起点开始测
+  // 先关掉，从一个确定的起点开始测
   store.setSlashIsIdea(false)
   check(!store.slashIsIdea, "默认 / 还是 /")
   store.setSlashIsIdea(true)
@@ -191,19 +206,20 @@ MainActor.assumeIsolated {
 
   let appsBefore = store.apps.count
   store.addApp("com.example.Editor")
+  check(store.apps.count == appsBefore + 1 && store.apps.contains { $0.id == "com.example.Editor" }, "adds an app")
   store.setAppOption("com.apple.Terminal", "ascii_mode", false)
-  check(store.apps.count == appsBefore + 1 && store.apps.first { $0.id == "com.apple.Terminal" }?.options["ascii_mode"] == false, "adds an app, turns an option off")
+  check(store.apps.first { $0.id == "com.apple.Terminal" }?.options["ascii_mode"] == false, "turns an option off")
   store.removeApp("com.apple.dt.Xcode")
   check(!store.apps.contains { $0.id == "com.apple.dt.Xcode" }, "removes an app that Squirrel lists")
 
   // Squirrel ships presets for many apps nobody has installed; they stay out of the list (and out
   // of squirrel.custom.yaml) until the app is here or the user asks for it.
   check(store.isAppListed("com.github.atom", installed: true), "an installed app is listed, preset or not")
-  check(!store.isAppListed("org.gnu.Emacs", installed: false), "an uninstalled preset nobody touched stays off the page")
+  check(!store.isAppListed("com.example.Uninstalled", installed: false), "an uninstalled preset nobody touched stays off the page")
   check(store.isAppListed("com.example.Editor", installed: false), "an app the user added stays on the page, installed or not")
-  store.setAppOption("org.gnu.Emacs", "vim_mode", true)
-  check(store.isAppListed("org.gnu.Emacs", installed: false), "a preset the user changed stays too")
-  check(store.squirrel.document.text.contains("org.gnu.Emacs"), "it is written to squirrel.custom.yaml")
+  store.setAppOption("com.example.Uninstalled", "vim_mode", true)
+  check(store.isAppListed("com.example.Uninstalled", installed: false), "a preset the user changed stays too")
+  check(store.squirrel.document.text.contains("com.example.Uninstalled"), "it is written to squirrel.custom.yaml")
 
   store.setLook(.native)
   store.applyRecommendedLook()
@@ -231,189 +247,223 @@ MainActor.assumeIsolated {
 
   let phraseCount = store.phrases.phrases.count
   store.phrases.add(Phrase(text: "测试短语", code: "cshi", weight: "100"))
-  store.setSyncDir(sandbox.appending(component: "sync-test").path)
+  let identity = sandbox.appending(component: "installation.yaml")
+  let marker = Data("installation_id: test-device\n".utf8)
+  try! marker.write(to: identity)
   store.saveNow()
   check(store.saveError == nil && !store.hasUnsavedChanges, "saves", store.saveError ?? "")
+  check((try? Data(contentsOf: identity)) == marker, "settings preserve engine identity")
   check(PhraseBook(url: sandbox.appending(component: "custom_phrase.txt")).phrases.count == phraseCount + 1, "the phrase is in custom_phrase.txt")
-  for name in ["squirrel.custom.yaml", "default.custom.yaml", "rime_ice.custom.yaml", "double_pinyin_flypy.custom.yaml", "installation.yaml"] {
+  for name in ["squirrel.custom.yaml", "default.custom.yaml", "rime_frost.custom.yaml", "rime_frost_double_pinyin_flypy.custom.yaml"] {
     let text = (try? String(contentsOf: sandbox.appending(component: name), encoding: .utf8)) ?? ""
     check(RimeYAML.isValid(text) && !text.isEmpty, "\(name) is valid YAML")
   }
 }
 
-// MARK: - Installing rime-ice
+// MARK: - White Frost & optional grammar model
 
-print("== installer output")
-check(abs((RimeIceInstaller.progress(in: "################                                   42.3%") ?? -1) - 0.423) < 1e-9, "reads curl's bar")
-check(RimeIceInstaller.progress(in: "                                                                0.0%") == 0, "reads curl's empty bar")
-check(RimeIceInstaller.progress(in: "#=#=#                ") == nil && RimeIceInstaller.progress(in: "下载：x 5%") == nil, "not a bar")
-check(RimeIceInstaller.explain(status: 7, log: ["下载：x", "curl: (7) Failed to connect to github.com port 443"]).hasPrefix("连不上 GitHub"), "explains a connection failure")
-check(RimeIceInstaller.explain(status: 22, log: ["curl: (22) The requested URL returned error: 404"]).hasPrefix("下载失败"), "explains a server error")
-check(RimeIceInstaller.explain(status: 1, log: ["解压：x", "压缩包里没有 rime_ice.schema.yaml，内容不对"]) == "安装没有完成：压缩包里没有 rime_ice.schema.yaml，内容不对", "explains a script error")
-
-/// Set when an async test is done; the run loop turns meanwhile.
-final class Flag: @unchecked Sendable {
-  var value = false
-}
-
-let root = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-let iceZip = root.appending(components: ".cache", "rime-ice", "full.zip")
-if FileManager.default.fileExists(atPath: iceZip.path) {
+print("== rime-frost and optional grammar model")
+do {
   let manager = FileManager.default
-  let work = sandbox.deletingLastPathComponent().appending(component: "ice")
+  let work = Ripple.root.appending(component: "ripple-frost-\(UUID().uuidString)")
   let folder = work.appending(component: "Rime")
-  print("== installing rime-ice into \(folder.path)")
-  try? manager.removeItem(at: work)
   try! manager.createDirectory(at: folder, withIntermediateDirectories: true)
-  try! manager.createDirectory(at: work.appending(component: "cache"), withIntermediateDirectories: true)
-  try! manager.copyItem(at: iceZip, to: work.appending(components: "cache", "full.zip"))
-  let defaultsURL = folder.appending(component: "default.custom.yaml")
-  let phrasesURL = folder.appending(component: "custom_phrase.txt")
-  let phrases = "# 我的短语\n测试安装\tcsaz\t1\n"
-  try! "patch:\n  schema_list:\n    - schema: rime_ice\n  menu/page_size: 6\n".write(to: defaultsURL, atomically: true, encoding: .utf8)
-  try! phrases.write(to: phrasesURL, atomically: true, encoding: .utf8)
+  defer { try? manager.removeItem(at: work) }
+  let oldUser = RimePaths.userDir, oldSupport = RimePaths.supportDir
+  let oldMinSize = GrammarModelInstaller.minimumValidSize
   RimePaths.userDir = folder
-  RimePaths.backupDir = work.appending(component: "backups")
-  RimeIceInstaller.script = root.appending(components: "scripts", "rime-ice.sh")
-  RimeIceInstaller.templates = root.appending(component: "rime")
-  RimeIceInstaller.cacheDir = work.appending(component: "cache")
+  RimePaths.supportDir = work.appending(component: "Support")
+  GrammarModelInstaller.minimumValidSize = 16
+  defer {
+    RimePaths.userDir = oldUser
+    RimePaths.supportDir = oldSupport
+    GrammarModelInstaller.minimumValidSize = oldMinSize
+  }
+  let baseSchema = """
+    schema:
+      schema_id: rime_frost
+      name: 白霜拼音
+      version: "2024-02-25"
+    switches:
+      - name: ascii_mode
+        states: [ 中文, 英文 ]
+      - name: chinese_english
+        states: [ 翻译关, 翻译开 ]
+      - name: chaifen
+        states: [ 拆分不提示, 拆分提示 ]
+    engine:
+      processors:
+        - ascii_composer
+        - lua_processor@*aux_lookup_filter*char_processor
+        - speller
+      translators:
+        - table_translator@frost_aux
+        - script_translator
+      filters:
+        - lua_filter@*aux_lookup_filter
+        - uniquifier
+    speller:
+      alphabet: zyxwvutsrqponmlkjihgfedcba`/
+    grammar:
+      language: zh-moqi
+      non_collocation_penalty: -4
+    translator:
+      max_homophones: 4
+      max_homographs: 4
+    """
+  try! baseSchema.write(to: folder.appending(component: "rime_frost.schema.yaml"), atomically: true, encoding: .utf8)
+  try! baseSchema.replacingOccurrences(of: "schema_id: rime_frost", with: "schema_id: rime_frost_double_pinyin_flypy")
+    .write(to: folder.appending(component: "rime_frost_double_pinyin_flypy.schema.yaml"), atomically: true, encoding: .utf8)
+  try! "schema:\n  schema_id: rime_frost_wubi86\n  name: 白霜五笔86\n"
+    .write(to: folder.appending(component: "rime_frost_wubi86.schema.yaml"), atomically: true, encoding: .utf8)
+  try! "schema:\n  schema_id: bopomofo\n  name: 注音\n"
+    .write(to: folder.appending(component: "bopomofo.schema.yaml"), atomically: true, encoding: .utf8)
+  try! "schema:\n  schema_id: melt_eng\n  name: Easy English Nano\n"
+    .write(to: folder.appending(component: "melt_eng.schema.yaml"), atomically: true, encoding: .utf8)
+  try! "patch:\n  schema_list:\n    - schema: rime_frost\n    - schema: rime_frost_double_pinyin_flypy\n"
+    .write(to: folder.appending(component: "default.custom.yaml"), atomically: true, encoding: .utf8)
+
+  let badFile = work.appending(component: "wanxiang-lts-zh-hans.dlm")
+  try! Data(repeating: 1, count: 64).write(to: badFile)
+  let sampleGram = work.appending(component: "sample.gram")
+  try! Data(repeating: 2, count: 64).write(to: sampleGram)
+
   MainActor.assumeIsolated {
-    let store = SettingsStore()
-    store.deploysAfterSaving = false
-    check(!store.iceInstalled && store.missingSchemas == ["rime_ice"] && store.typesOnlyEnglish, "rime_ice enabled but not there: English only")
-    try! "patch:\n  schema_list:\n    - schema: luna_pinyin\n  menu/page_size: 6\n".write(to: defaultsURL, atomically: true, encoding: .utf8)
-    store.reloadChangedFiles()
-    check(store.enabledSchemas == ["luna_pinyin"] && store.missingSchemas.isEmpty && !store.typesOnlyEnglish, "picks up a schema list edited elsewhere")
-    let sharedBase = store.defaults.baseURL
+    @MainActor func wait(_ block: @escaping @MainActor () async -> Void) {
+      let done = Flag()
+      Task { @MainActor in
+        await block()
+        done.value = true
+      }
+      let deadline = Date().addingTimeInterval(30)
+      while !done.value && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+      }
+    }
 
-    let done = Flag()
-    Task { @MainActor in
-      await store.installRimeIce(from: .cache)
-      done.value = true
-    }
-    let start = Date()
-    while !done.value && Date().timeIntervalSince(start) < 120 {
-      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-    }
-    check(store.iceInstaller.phase == .finished, "installs (\(String(format: "%.1f", Date().timeIntervalSince(start))) s)",
-          "\(store.iceInstaller.phase) " + store.iceInstaller.log.suffix(4).joined(separator: " | "))
-    check(store.iceInstalled && store.iceVersion != nil && store.mainIceSchema == "rime_ice", "rime-ice is there, version \(store.iceVersion ?? "?")")
-    check(store.iceInstaller.summary?.hasPrefix("已安装雾凇拼音") == true, "says so: \(store.iceInstaller.summary ?? "")")
-    check(store.enabledSchemas == ["rime_ice", "luna_pinyin"], "rime_ice becomes the default, luna_pinyin stays", "\(store.enabledSchemas)")
-    check(store.defaults.baseURL?.deletingLastPathComponent().path == folder.path && store.defaults.baseURL != sharedBase,
-          "default.custom.yaml now patches rime-ice's default.yaml", store.defaults.baseURL?.path ?? "nil")
-    check(store.int(store.defaults, "menu/page_size") == 6, "the user's page size stays")
-    check((try? String(contentsOf: phrasesURL, encoding: .utf8)) == phrases, "the user's custom_phrase.txt stays")
-    for name in ["squirrel.yaml", "weasel.yaml", "LICENSE"] {
-      check(!manager.fileExists(atPath: folder.appending(component: name).path), "rime-ice's \(name) is not installed")
-    }
-    check(manager.fileExists(atPath: folder.appending(component: "squirrel.custom.yaml").path), "the ohmyrime template fills in squirrel.custom.yaml")
-    // ohmyrime only ships two 默认英文 presets (Squirrel's own list has many more, for apps most
-    // people do not have); its own bug workarounds (not about default typing mode) are untouched.
-    check(store.bool(store.squirrel, "app_options/com.apple.Safari/ascii_mode") == true, "adds a Safari preset")
-    check(store.bool(store.squirrel, "app_options/com.apple.Terminal/ascii_mode") == true
-          && store.bool(store.squirrel, "app_options/com.apple.Terminal/no_inline") == true, "keeps Squirrel's own Terminal preset")
-    check(!store.apps.contains { $0.id == "com.github.atom" } && !store.apps.contains { $0.id == "org.gnu.Emacs" },
-          "turns off the other default-ascii presets")
-    check(store.bool(store.squirrel, "app_options/com.google.Chrome/inline") == true, "a bug workaround, not a preference, stays")
-    let backups = (try? manager.subpathsOfDirectory(atPath: RimePaths.backupDir.path)) ?? []
-    check(backups.contains { $0.hasSuffix(".tar.gz") }, "backs the folder up first", backups.joined(separator: ", "))
-    check(!manager.fileExists(atPath: work.appending(components: "cache", "full").path)
-          && manager.fileExists(atPath: work.appending(components: "cache", "full.zip").path), "keeps the download, not what was unpacked")
-    check(!store.hasUnsavedChanges && RimeYAML.isValid((try? String(contentsOf: defaultsURL, encoding: .utf8)) ?? ""), "saved, valid YAML")
+    let frostStore = SettingsStore()
+    frostStore.deploysAfterSaving = false
+    check(frostStore.iceInstalled && frostStore.iceSchemas == ["rime_frost", "rime_frost_double_pinyin_flypy"],
+          "discovers rime_frost and enabled double pinyin", "\(frostStore.iceSchemas)")
+    check(frostStore.switches(of: "rime_frost").first { $0.name == "chinese_english" }?.title == "中英翻译",
+          "maps rime_frost switch title")
+    check(!frostStore.grammarModelInstalled && !frostStore.grammarModelEnabled, "grammar model starts absent and off")
 
-    // Old backups of the whole folder go, the newest three stay; file backups are not touched.
-    let backupRoot = RimePaths.backupDir
-    for (index, folder) in ["20260101-000001", "20260101-000002", "20260101-000003", "20260101-000004"].enumerated() {
-      try? manager.createDirectory(at: backupRoot.appending(component: folder), withIntermediateDirectories: true)
-      try? Data().write(to: backupRoot.appending(components: folder, "Rime-\(index).tar.gz"))
+    wait { await frostStore.importGrammarModel(from: badFile) }
+    if case .failed(let msg) = frostStore.grammarInstaller.phase {
+      check(msg.contains(".dlm"), "rejects .dlm model with clear message", msg)
+    } else {
+      check(false, "expected .dlm import to fail")
     }
-    try? Data().write(to: backupRoot.appending(components: "20260101-000001", "squirrel.custom.yaml"))
-    ConfigFile.pruneFolderBackups(keeping: 3)
-    let left = ((try? manager.contentsOfDirectory(atPath: backupRoot.path)) ?? []).sorted()
-    let archives = left.flatMap { folder in
-      ((try? manager.contentsOfDirectory(atPath: backupRoot.appending(component: folder).path)) ?? []).filter { $0.hasSuffix(".tar.gz") }
-    }
-    check(archives.count == 3 && !archives.contains("Rime-0.tar.gz") && !archives.contains("Rime-1.tar.gz"),
-          "keeps the newest three folder backups", archives.joined(separator: ", "))
-    check(manager.fileExists(atPath: backupRoot.appending(components: "20260101-000001", "squirrel.custom.yaml").path)
-          && !manager.fileExists(atPath: backupRoot.appending(component: "20260101-000002").path),
-          "a folder with other backups stays, an empty one goes", left.joined(separator: ", "))
+    check(!frostStore.grammarModelInstalled && !frostStore.grammarModelEnabled, "failed import leaves state clean")
+
+    wait { await frostStore.importGrammarModel(from: sampleGram) }
+    check(frostStore.grammarModelInstalled && frostStore.grammarModelEnabled, "import installs and enables grammar model")
+    check(frostStore.grammarModelSize == 64, "reports imported model size")
+    check(frostStore.string(frostStore.schema("rime_frost"), "grammar/language") == SettingsStore.grammarModelID
+          && frostStore.string(frostStore.schema("rime_frost_double_pinyin_flypy"), "grammar/language") == SettingsStore.grammarModelID
+          && frostStore.bool(frostStore.schema("rime_frost"), "translator/contextual_suggestions") == true,
+          "writes grammar patch to rime_frost and enabled double pinyin")
+
+    frostStore.setGrammarModelEnabled(false)
+    frostStore.saveNow(immediately: true)
+    check(frostStore.grammarModelInstalled && !frostStore.grammarModelEnabled
+          && frostStore.string(frostStore.schema("rime_frost"), "grammar/language") == "zh-moqi",
+          "turning off falls back to built-in zh-moqi while keeping file")
+
+    wait { await frostStore.removeGrammarModel() }
+    check(!frostStore.grammarModelInstalled && !frostStore.grammarModelEnabled, "remove deletes file and disables patch")
+
+    wait { await frostStore.downloadAndEnableGrammarModel(from: sampleGram) }
+    check(frostStore.grammarModelInstalled && frostStore.grammarModelEnabled, "download flow installs and enables model")
+    let yaml = (try? String(contentsOf: folder.appending(component: "rime_frost.custom.yaml"), encoding: .utf8)) ?? ""
+    check(RimeYAML.isValid(yaml), "rime_frost.custom.yaml stays valid YAML")
+
+    // Category grouping & double-pinyin auxiliary code toggle
+    let grouped = frostStore.schemasByCategory
+    check(grouped[.fullPinyin]?.first?.id == "rime_frost"
+          && grouped[.doublePinyin]?.first?.id == "rime_frost_double_pinyin_flypy"
+          && grouped[.wubi]?.first?.id == "rime_frost_wubi86"
+          && grouped[.bopomofo]?.first?.id == "bopomofo",
+          "groups schemas into 全拼/双拼/五笔/注音 categories")
+    check(!grouped.values.flatMap { $0 }.contains { $0.id == "melt_eng" },
+          "hides helper dependency schema melt_eng when not explicitly enabled")
+
+    let flypy = "rime_frost_double_pinyin_flypy"
+    check(frostStore.auxCapableSchemas == ["rime_frost", flypy] && frostStore.auxCodeEnabled,
+          "aux code applies to both 全拼 and enabled 双拼")
+    frostStore.setAuxCodeEnabled(false)
+    frostStore.saveNow(immediately: true)
+    check(!frostStore.auxCodeEnabled
+          && !frostStore.isAuxCodeEnabled("rime_frost")
+          && !frostStore.isAuxCodeEnabled(flypy)
+          && !(frostStore.string(frostStore.schema("rime_frost"), "speller/alphabet") ?? "").contains("`")
+          && !(frostStore.string(frostStore.schema(flypy), "speller/alphabet") ?? "").contains("`"),
+          "turning aux code off removes hooks and backtick from both 全拼 and 双拼")
+    let flypyYAML = (try? String(contentsOf: folder.appending(component: "\(flypy).custom.yaml"), encoding: .utf8)) ?? ""
+    check(RimeYAML.isValid(flypyYAML), "double-pinyin custom.yaml stays valid YAML")
+    frostStore.setAuxCodeEnabled(true)
+    frostStore.saveNow(immediately: true)
+    check(frostStore.auxCodeEnabled
+          && !frostStore.schema("rime_frost").isPatched("engine/filters")
+          && !frostStore.schema(flypy).isPatched("engine/filters"),
+          "turning aux code back on restores base schemas cleanly")
+
+    // Multi-auxiliary-code switching
+    check(frostStore.auxCodeScheme == .moqi, "defaults to 墨奇辅助码")
+    frostStore.setSwitchDefault("chaifen", 1)
+    frostStore.setAuxCodeScheme(.zrm)
+    frostStore.saveNow(immediately: true)
+    check(frostStore.auxCodeScheme == .zrm
+          && frostStore.auxCodeEnabled
+          && frostStore.string(frostStore.schema("rime_frost"), "frost_aux_filter/aux_code_file") == "ZRM-wanxiang.txt"
+          && frostStore.string(frostStore.schema(flypy), "frost_aux_filter/aux_code_file") == "ZRM-wanxiang.txt"
+          && !frostStore.strings(frostStore.schema("rime_frost"), "engine/translators").contains(SettingsStore.auxTranslator)
+          && !frostStore.strings(frostStore.schema(flypy), "engine/translators").contains(SettingsStore.auxTranslator)
+          && frostStore.switchDefault("chaifen") == 0,
+          "switching to 自然码 sets aux_code_file, disables Moqi frost_aux table, and turns off Moqi chaifen")
+
+    frostStore.setAuxCodeEnabled(false)
+    frostStore.saveNow(immediately: true)
+    check(!frostStore.auxCodeEnabled && frostStore.auxCodeScheme == .zrm,
+          "turning aux off preserves selected auxiliary code scheme")
+    frostStore.setAuxCodeEnabled(true)
+    frostStore.saveNow(immediately: true)
+    check(frostStore.auxCodeEnabled
+          && frostStore.auxCodeScheme == .zrm
+          && !frostStore.strings(frostStore.schema("rime_frost"), "engine/translators").contains(SettingsStore.auxTranslator),
+          "turning aux back on restores selected non-Moqi scheme cleanly")
+
+    frostStore.setAuxCodeScheme(.wubi86)
+    frostStore.saveNow(immediately: true)
+    check(frostStore.auxCodeScheme == .wubi86
+          && frostStore.string(frostStore.schema("rime_frost"), "frost_aux_filter/aux_code_file") == "wubi86-code.txt",
+          "switches cleanly to 五笔 86 辅助码")
+
+    frostStore.setAuxCodeScheme(.moqi)
+    frostStore.saveNow(immediately: true)
+    check(frostStore.auxCodeScheme == .moqi
+          && !frostStore.schema("rime_frost").isPatched("frost_aux_filter/aux_code_file")
+          && !frostStore.schema("rime_frost").isPatched("engine/translators")
+          && !frostStore.schema(flypy).isPatched("frost_aux_filter/aux_code_file")
+          && !frostStore.schema(flypy).isPatched("engine/translators"),
+          "switching back to 墨奇 removes aux_code_file and translator overrides")
+    let finalFrostYAML = (try? String(contentsOf: folder.appending(component: "rime_frost.custom.yaml"), encoding: .utf8)) ?? ""
+    check(RimeYAML.isValid(finalFrostYAML), "rime_frost.custom.yaml stays valid YAML after aux scheme switches")
+
+    // A migrated configuration may activate legacy Ice while Frost remains available.
+    try! baseSchema.replacingOccurrences(of: "schema_id: rime_frost", with: "schema_id: rime_ice")
+      .write(to: folder.appending(component: "rime_ice.schema.yaml"), atomically: true, encoding: .utf8)
+    try! "patch:\n  schema_list:\n    - schema: rime_ice\n"
+      .write(to: folder.appending(component: "default.custom.yaml"), atomically: true, encoding: .utf8)
+    frostStore.reloadAfterMigration()
+    check(frostStore.iceSchemas == ["rime_ice"], "migration keeps the enabled legacy schema")
+    frostStore.setSwitchDefault("chinese_english", 1)
+    frostStore.saveNow(immediately: true)
+    let unchanged = try! String(contentsOf: folder.appending(component: "rime_frost.custom.yaml"), encoding: .utf8)
+    check(unchanged == finalFrostYAML, "editing the migrated schema leaves Frost settings alone")
   }
-} else {
-  print("== installing rime-ice: skipped (no .cache/rime-ice/full.zip yet: run scripts/rime-ice.sh once)")
 }
-
-// MARK: - Installing ohmyrime
-
-print("== installing ohmyrime")
-let carried = "aaa"
-check(SquirrelStatus.of(installedHash: nil, carriedHash: carried, marker: nil, version: "0.2.0") == .missing, "not installed")
-check(SquirrelStatus.of(installedHash: "aaa", carriedHash: carried, marker: nil, version: "0.2.0") == .current, "the one the app carries")
-check(SquirrelStatus.of(installedHash: "bbb", carriedHash: carried, marker: nil, version: "0.2.0") == .other, "another build: installing replaces it")
-check(SquirrelStatus.of(installedHash: "bbb", carriedHash: carried, marker: InstallMarker(version: "0.10.0", squirrelHash: "bbb"), version: "0.9.0") == .newer,
-      "installed by a newer ohmyrime (0.10.0 > 0.9.0): left alone")
-check(SquirrelStatus.of(installedHash: "bbb", carriedHash: carried, marker: InstallMarker(version: "0.1.0", squirrelHash: "bbb"), version: "0.2.0") == .other,
-      "installed by an older one: an update")
-check(SquirrelStatus.of(installedHash: "ccc", carriedHash: carried, marker: InstallMarker(version: "0.3.0", squirrelHash: "bbb"), version: "0.2.0") == .other,
-      "replaced since (the official Squirrel, say): the record does not count")
-check(SquirrelStatus.of(installedHash: "bbb", carriedHash: nil, marker: nil, version: "0.2.0") == .current, "built without the payload: nothing to offer")
-let weType: [String: Any] = ["Bundle ID": "com.tencent.inputmethod.wetype", "InputSourceKind": "Keyboard Input Method"]
-let squirrelMode: [String: Any] = ["Bundle ID": "im.rime.inputmethod.Squirrel", "Input Mode": "im.rime.inputmethod.Squirrel.Hans", "InputSourceKind": "Input Mode"]
-check(InputSourceRecord.hasSquirrel([weType, squirrelMode]) == true, "finds Squirrel among the added input sources")
-check(InputSourceRecord.hasSquirrel([weType]) == false && InputSourceRecord.hasSquirrel(nil) == nil, "not there; no list at all")
-check(ScriptRunner.explain(status: 1, log: ["==> 安装鼠须管", "0:157: execution error: 用户已取消。 (-128)"]) == "没有输入管理员密码，已取消。",
-      "explains a password dialog cancelled")
-check(ScriptRunner.explain(status: 1, log: ["==> 安装鼠须管", "未找到鼠须管"]) == "未找到鼠须管", "or says the last line")
-let markerFile = sandbox.deletingLastPathComponent().appending(component: "installed.json")
-// As install.sh writes it.
-try? #"{"version": "0.2.0", "squirrelHash": "abc", "date": "2026-10-20T08:00:00Z"}"#.write(to: markerFile, atomically: true, encoding: .utf8)
-check(InstallMarker.read(markerFile) == InstallMarker(version: "0.2.0", squirrelHash: "abc", date: "2026-10-20T08:00:00Z"), "reads install.sh's record")
-
-let script = sandbox.deletingLastPathComponent().appending(component: "steps.sh")
-try? "echo '==> 第一步'\necho 细节\necho '==> 第二步' >&2\nprintf 'no line end'\nexit 3\n".write(to: script, atomically: true, encoding: .utf8)
-MainActor.assumeIsolated {
-  let runner = ScriptRunner()
-  let done = Flag()
-  Task { @MainActor in
-    _ = await runner.run(script)
-    done.value = true
-  }
-  let start = Date()
-  while !done.value && Date().timeIntervalSince(start) < 20 {
-    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-  }
-  check(runner.steps == ["第一步", "第二步"] && runner.log == ["==> 第一步", "细节", "==> 第二步", "no line end"], "runs a script: steps from both streams, the last line too",
-        "\(runner.steps) \(runner.log)")
-  check(runner.failure == "no line end", "fails with its exit status, says why", runner.failure ?? "nil")
-}
-
-// MARK: - Update check
-
-print("== update check")
-check(UpdateCheck.isNewer("v0.10.0", than: "0.9.9") == true, "0.10.0 比 0.9.9 新（按数字比，不按字符串）")
-check(UpdateCheck.isNewer("0.2.0", than: "v0.2.0") == false, "补上 v 之后一样新")
-check(UpdateCheck.isNewer("0.2.0-beta.3", than: "0.2.0") == false, "1.2.0-beta 和 1.2.0 一样")
-check(UpdateCheck.isNewer("0.1.9", than: "0.2") == false, "0.1.9 比 0.2 旧")
-check(UpdateCheck.isNewer("abc", than: "0.2.0") == nil, "读不出来的版本号返回 nil")
-check(UpdateCheck.versionsMatch("0.2", "0.2.0") && !UpdateCheck.versionsMatch("0.2.1", "0.2.0"), "0.2 和 0.2.0 是同一版")
-check(UpdateCheck.stripPrefix(" v0.2.0 ") == "0.2.0", "去掉 v 和空格")
-let redirected = URL(string: "https://github.com/tarnish233/ohmyrime/releases/tag/v0.2.0")!
-let release = UpdateCheck.release(fromRedirect: redirected)
-check(release?.version == "v0.2.0" && release?.shortVersion == "0.2.0", "从最新发布的重定向里读出 v0.2.0")
-check(UpdateCheck.release(fromRedirect: URL(string: "https://github.com/someone/else/releases/tag/v9.9.9")!) == nil,
-      "别的仓库的重定向不认")
-check(UpdateCheck.release(fromRedirect: URL(string: "http://github.com/tarnish233/ohmyrime/releases/tag/v0.3.0")!) == nil,
-      "不是 https 的不认")
-check(UpdateCheck.release(fromRedirect: URL(string: "https://github.com/tarnish233/ohmyrime/releases/tag/nightly")!) == nil,
-      "不是版本号的标签不认")
-check(UpdateCheck.assetURL("ohmyrime.zip")?.absoluteString == "https://github.com/tarnish233/ohmyrime/releases/latest/download/ohmyrime.zip",
-      "发布包地址用 latest/download，文件名不带版本号")
-check(UpdateCheck.parseChecksum("711658b5a0b7414b92bf4e720b59a42e02900b5fb65a4c2641a9589c36434fba  ohmyrime.zip\n")
-        == "711658b5a0b7414b92bf4e720b59a42e02900b5fb65a4c2641a9589c36434fba", "读 shasum 的输出")
-check(UpdateCheck.parseChecksum("不是校验值") == nil, "不是校验值就不认")
-check(UpdateCheck.describe(URLError(.notConnectedToInternet)) == "没有网络"
-        && UpdateCheck.describe(URLError(.timedOut)) == "连接 GitHub 超时", "网络错误的说明")
 
 // MARK: - The fallback save
 
@@ -427,7 +477,7 @@ MainActor.assumeIsolated {
   SettingsStore.fallbackDelay = 0.2
   let url = RimePaths.userDir.appending(component: "squirrel.custom.yaml")
   let before = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-  store.set(store.squirrel, "style/glass_style", .scalar("clear"))
+  store.set(store.squirrel, "style/glass_style", .scalar("regular"))
   check(store.hasUnsavedChanges, "the change is not on disk yet")
   let deadline = Date().addingTimeInterval(3)
   while store.hasUnsavedChanges && Date() < deadline {

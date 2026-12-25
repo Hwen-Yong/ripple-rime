@@ -15,7 +15,7 @@ func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
   return condition()
 }
 if command == "status" {
-  for id in targets.map({ $0.0 }) + ["im.rime.inputmethod.Squirrel", "im.rime.ohmyrime.settings"] {
+  for id in targets.map({ $0.0 }) {
     for app in running(id) {
       print(id, app.processIdentifier, app.bundleURL?.path ?? "?", app.isFinishedLaunching)
     }
@@ -34,7 +34,7 @@ if command == "status" {
   }
 } else if command == "test" {
   guard targets.allSatisfy({ id, name in
-    running(id).count == 1 && running(id)[0].bundleURL?.path == root.appending(path: name).path
+    running(id).count == 1 && running(id)[0].bundleURL?.path == root.appending(path: name).resolvingSymlinksInPath().path
   }) else { exit(2) }
   let center = DistributedNotificationCenter.default()
   var reply: String?

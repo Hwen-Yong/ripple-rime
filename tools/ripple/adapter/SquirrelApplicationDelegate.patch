@@ -10,7 +10,7 @@
    var showStatusIcon: Bool = true
    var statusItem: NSStatusItem?
 -  let updateController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
-+  // ohmyrime fork: never start Sparkle, so the official appcast cannot replace this build.
++  // Ripple: never start Sparkle, so the official appcast cannot replace this build.
 +  let updateController = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
    var supportsGentleScheduledUpdateReminders: Bool {
      true
@@ -49,7 +49,7 @@
 +    DistributedNotificationCenter.default().postNotificationName(.init("SquirrelDeployDidFinishNotification"), object: outcome, userInfo: nil, deliverImmediately: true)
 +  }
 +
-+  /// The settings app (鼠须管设置), or the user folder if it is not installed.
++  /// Ripple 设置, or the user folder if it is not installed.
 +  func openSettings() {
 +    if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Self.settingsAppIdentifier) {
 +      NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
@@ -57,7 +57,7 @@
 +      openRimeFolder()
 +    }
 +  }
-+  static let settingsAppIdentifier = "im.rime.ohmyrime.settings"
++  static let settingsAppIdentifier = "com.hwen.Ripple.Settings"
 
    func syncUserData() {
      print("Sync user data")

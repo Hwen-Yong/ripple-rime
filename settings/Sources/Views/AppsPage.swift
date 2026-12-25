@@ -1,6 +1,6 @@
 //
 //  AppsPage.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  How Squirrel starts in particular apps: English, without inline composition, Vim mode.
 //  app_options in squirrel.custom.yaml.
@@ -15,7 +15,7 @@ struct AppsPage: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Note("切到这些应用时，鼠须管按这里的设置开始。默认英文：适合终端、代码编辑器；不内嵌编码：编码显示在候选框里，不插进正在输入的文字；Vim 模式：按 Esc 离开插入模式时自动切到英文。")
+      Note("切到这些应用时，Ripple 按这里的设置开始。默认英文：适合终端、代码编辑器；不内嵌编码：编码显示在候选框里，不插进正在输入的文字；Vim 模式：按 Esc 离开插入模式时自动切到英文。")
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
       Table(store.apps, selection: $selection) {

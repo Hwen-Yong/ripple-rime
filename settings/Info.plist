@@ -9,15 +9,15 @@
 		<string>zh-Hans</string>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>鼠须管设置</string>
+	<string>Ripple 设置</string>
 	<key>CFBundleName</key>
-	<string>鼠须管设置</string>
+	<string>Ripple 设置</string>
 	<key>CFBundleExecutable</key>
-	<string>SquirrelSettings</string>
+	<string>RippleSettings</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>im.rime.ohmyrime.settings</string>
+	<string>com.hwen.Ripple.Settings</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundlePackageType</key>
@@ -33,6 +33,6 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>ohmyrime · GPL-3.0</string>
+	<string>Ripple · GPL-3.0 · 原作 © 2026 tarnish233</string>
 </dict>
 </plist>

@@ -11,6 +11,7 @@ work=$(mktemp -d "$dev/panel.XXXXXX")
 mkdir -p "$work/user" "$work/log" "$work/out"
 cat > "$work/user/default.custom.yaml" <<'YAML'
 patch:
+  menu/page_size: 5
   schema_list:
     - schema: luna_pinyin_simp
 YAML

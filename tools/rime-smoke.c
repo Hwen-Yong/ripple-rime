@@ -6,6 +6,7 @@
 // Key sequences use librime's simulate_key_sequence syntax, e.g. "nihao",
 // "nihao[" or "shi{Tab}".
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "rime_api.h"
@@ -43,16 +44,20 @@ int main(int argc, char* argv[]) {
   RIME_STRUCT(RimeTraits, traits);
   traits.shared_data_dir = argv[1];
   traits.user_data_dir = argv[2];
+  traits.staging_dir = getenv("RIPPLE_TEST_STAGING");
   traits.log_dir = argv[3];
-  traits.distribution_name = "ohmyrime";
-  traits.distribution_code_name = "ohmyrime-smoke";
+  traits.distribution_name = "ripple";
+  traits.distribution_code_name = "ripple-smoke";
   traits.distribution_version = "0";
-  traits.app_name = "rime.ohmyrime-smoke";
+  traits.app_name = "rime.ripple-smoke";
 
   RimeApi* rime = rime_get_api();
   rime->setup(&traits);
   rime->initialize(NULL);
   if (rime->start_maintenance(True)) {
+#ifdef RIPPLE_PACKAGE_TEST
+    rime->deploy_config_file("squirrel.yaml", "config_version");
+#endif
     rime->join_maintenance_thread();
   }
 

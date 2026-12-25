@@ -96,7 +96,8 @@
      let update = NSMenuItem(title: NSLocalizedString("Check for updates...", comment: "Menu item"), action: #selector(checkForUpdates), keyEquivalent: "")
      update.target = self
 
-     let menu = NSMenu()
+-    let menu = NSMenu()
++    let menu = NSMenu(title: NSLocalizedString("CFBundleName", value: "涟漪输入法", comment: "Input method menu title"))
 +    menu.addItem(settings)
      menu.addItem(deploy)
      menu.addItem(sync)

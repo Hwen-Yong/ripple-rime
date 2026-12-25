@@ -1,6 +1,6 @@
 //
 //  PhraseBook.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  custom_phrase.txt: 「短语<Tab>编码<Tab>权重」 lines under a comment header. Edited in place, so
 //  the header, blank lines and the order of the other phrases stay.

@@ -1,16 +1,21 @@
 --- a/sources/SquirrelTheme.swift
 +++ b/sources/SquirrelTheme.swift
-@@ -15,6 +15,24 @@
-
+@@ -16,6 +16,30 @@
    enum StatusMessageType: String {
      case long, short, mix
-+  }
+   }
 +  /// Liquid glass look: a single line is outlined as a capsule up to this corner radius.
 +  static let capsuleRadiusLimit: CGFloat = 20
 +  /// Liquid glass look: gap between the highlight capsule and the panel edge.
 +  static let highlightMargin: CGFloat = 3
 +  /// Liquid glass look: horizontal padding of the highlighted text inside its capsule.
 +  static let highlightPadding: CGFloat = 6.5
++  /// Paging arrows: visual scale, vertical gap between up/down arrows (in pt),
++  /// minimum outer left margin, and fixed gap to the first candidate highlight capsule (in font-size units).
++  static let pagingArrowScale: CGFloat = 0.60
++  static let pagingArrowGap: CGFloat = 3.5
++  static let pagingLeftPaddingFactor: CGFloat = 0.16
++  static let pagingRightPaddingFactor: CGFloat = 0.20
 +
 +  /// Liquid glass look with reduced transparency: an opaque background with a hairline border.
 +  static let opaqueGlassBackground = color(light: .white, dark: NSColor(srgbRed: 35 / 255, green: 33 / 255, blue: 34 / 255, alpha: 1))
@@ -22,10 +27,11 @@
 +    case regular
 +    /// More see-through.
 +    case clear
-   }
++  }
    enum RimeColorSpace {
      case displayP3, sRGB
-@@ -58,22 +76,37 @@
+     static func from(name: String) -> Self {
+@@ -58,22 +82,37 @@
    private(set) var borderWidth: CGFloat = 0
    private(set) var borderHeight: CGFloat = 0
    private(set) var linespace: CGFloat = 0
@@ -63,7 +69,7 @@
    private var fontSize: CGFloat?
    private var labelFontSize: CGFloat?
    private var commentFontSize: CGFloat?
-@@ -118,45 +151,68 @@
+@@ -118,45 +157,68 @@
        return self.font
      }
    }()
@@ -142,7 +148,7 @@
    ]
 
    private(set) lazy var firstParagraphStyle: NSParagraphStyle = {
-@@ -177,11 +233,15 @@
+@@ -177,11 +239,15 @@
      style.lineSpacing = linespace
      return style as NSParagraphStyle
    }()
@@ -163,7 +169,32 @@
    private(set) lazy var borderLineWidth: CGFloat = min(borderHeight, borderWidth)
    private(set) var candidateFormat: String {
      get {
-@@ -211,9 +271,17 @@
+@@ -197,11 +263,22 @@
+       _candidateFormat = newTemplate
+     }
+   }
++  var pagingLeftPadding: CGFloat {
++    showPaging ? (labelFontSize ?? fontSize ?? Self.defaultFontSize) * Self.pagingLeftPaddingFactor : 0
++  }
++  var pagingRightPadding: CGFloat {
++    showPaging ? (labelFontSize ?? fontSize ?? Self.defaultFontSize) * Self.pagingRightPaddingFactor : 0
++  }
++  /// Extra width when border_width is smaller than highlightPadding so the first highlight capsule does not overlap the arrows.
++  var pagingCapsuleClearance: CGFloat {
++    showPaging && liquidGlass ? max(0, Self.highlightPadding - edgeInset.width) : 0
++  }
+   var pagingOffset: CGFloat {
+     if showPaging {
+-      (labelFontSize ?? fontSize ?? Self.defaultFontSize) * 1.5
++      let base = labelFontSize ?? fontSize ?? Self.defaultFontSize
++      return pagingLeftPadding + base * (0.55 * Self.pagingArrowScale) + pagingRightPadding + pagingCapsuleClearance
+     } else {
+-      0
++      return 0
+     }
+   }
+
+@@ -211,9 +288,17 @@
      inlinePreedit ?= config.getBool("style/inline_preedit")
      inlineCandidate ?= config.getBool("style/inline_candidate")
      translucency ?= config.getBool("style/translucency")
@@ -181,7 +212,7 @@
 
      statusMessageType ?= .init(rawValue: config.getString("style/status_message_type") ?? "")
      candidateFormat ?= config.getString("style/candidate_format")
-@@ -225,6 +293,7 @@
+@@ -225,6 +310,7 @@
      borderHeight ?= config.getDouble("style/border_height")
      borderWidth ?= config.getDouble("style/border_width")
      linespace ?= config.getDouble("style/line_spacing")
@@ -189,7 +220,7 @@
      preeditLinespace ?= config.getDouble("style/spacing")
      baseOffset ?= config.getDouble("style/base_offset")
      shadowSize ?= config.getDouble("style/shadow_size").map { max(0, $0) }
-@@ -237,6 +306,7 @@
+@@ -237,6 +323,7 @@
      var commentFontSize = config.getDouble("style/comment_font_point")
      var preeditFontName = config.getString("style/preedit_font_face")
      var preeditFontSize = config.getDouble("style/preedit_font_point")
@@ -197,7 +228,7 @@
 
      let colorSchemeOption = dark ? "style/color_scheme_dark" : "style/color_scheme"
      if let colorScheme = config.getString(colorSchemeOption) {
-@@ -268,8 +338,10 @@
+@@ -268,8 +355,10 @@
          inlinePreedit ?= config.getBool("\(prefix)/inline_preedit")
          inlineCandidate ?= config.getBool("\(prefix)/inline_candidate")
          translucency ?= config.getBool("\(prefix)/translucency")
@@ -208,7 +239,7 @@
          candidateFormat ?= config.getString("\(prefix)/candidate_format")
          fontName ?= config.getString("\(prefix)/font_face")
          fontSize ?= config.getDouble("\(prefix)/font_point")
-@@ -279,6 +351,7 @@
+@@ -279,6 +368,7 @@
          commentFontSize ?= config.getDouble("\(prefix)/comment_font_point")
          preeditFontName ?= config.getString("\(prefix)/preedit_font_face")
          preeditFontSize ?= config.getDouble("\(prefix)/preedit_font_point")
@@ -216,7 +247,7 @@
 
          alpha ?= config.getDouble("\(prefix)/alpha").map { max(0, min(1, $0)) }
          cornerRadius ?= config.getDouble("\(prefix)/corner_radius")
-@@ -287,12 +360,25 @@
+@@ -287,6 +377,7 @@
          borderHeight ?= config.getDouble("\(prefix)/border_height")
          borderWidth ?= config.getDouble("\(prefix)/border_width")
          linespace ?= config.getDouble("\(prefix)/line_spacing")
@@ -224,10 +255,10 @@
          preeditLinespace ?= config.getDouble("\(prefix)/spacing")
          baseOffset ?= config.getDouble("\(prefix)/base_offset")
          shadowSize ?= config.getDouble("\(prefix)/shadow_size").map { max(0, $0) }
-       }
+@@ -294,6 +385,18 @@
      } else {
        available = false
-+    }
+     }
 +    liquidGlass = native && translucency
 +    if liquidGlass {
 +      // Colors of the WeType glass theme; the glass itself is the background.
@@ -239,10 +270,11 @@
 +      highlightedCandidateTextColor = .white
 +      highlightedCandidateLabelColor = .white
 +      highlightedCommentTextColor = NSColor(white: 1, alpha: 0.8)
-     }
++    }
 
      fonts = decodeFonts(from: fontName)
-@@ -303,6 +389,7 @@
+     self.fontSize = fontSize
+@@ -303,6 +406,7 @@
      self.commentFontSize = commentFontSize
      preeditFonts = decodeFonts(from: preeditFontName ?? fontName)
      self.preeditFontSize = preeditFontSize
@@ -250,7 +282,7 @@
    }
  }
 
-@@ -321,12 +408,38 @@
+@@ -321,12 +425,38 @@
      return NSFont.init(descriptor: fontDescriptor, size: size ?? fonts[0].pointSize)
    }
 

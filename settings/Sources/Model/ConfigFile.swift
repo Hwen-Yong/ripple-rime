@@ -1,6 +1,6 @@
 //
 //  ConfigFile.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  One Rime config as the settings app edits it: its base file (such as squirrel.yaml) and the
 //  patch in its *.custom.yaml file.
@@ -9,21 +9,16 @@
 import Foundation
 
 enum RimePaths {
-  /// ~/Library/Rime, or the directory given with --user-dir (tests).
-  nonisolated(unsafe) static var userDir: URL = FileManager.default.homeDirectoryForCurrentUser.appending(components: "Library", "Rime")
-
-  static var squirrelApp: URL {
-    let system = URL(fileURLWithPath: "/Library/Input Methods/Squirrel.app")
-    let user = FileManager.default.homeDirectoryForCurrentUser.appending(components: "Library", "Input Methods", "Squirrel.app")
-    return FileManager.default.fileExists(atPath: system.path) || !FileManager.default.fileExists(atPath: user.path) ? system : user
-  }
-  static var sharedDir: URL { squirrelApp.appending(components: "Contents", "SharedSupport") }
-  static var buildDir: URL { userDir.appending(component: "build") }
-  /// Squirrel's log directory (glog files).
-  static var logDir: URL { FileManager.default.temporaryDirectory.appending(component: "rime.squirrel") }
-  /// The app's own folder: backups, and what install.sh installed last (installed.json).
-  nonisolated(unsafe) static var supportDir: URL = FileManager.default.homeDirectoryForCurrentUser
-    .appending(components: "Library", "Application Support", "鼠须管设置")
+  #if RIPPLE_MODEL_TEST
+  nonisolated(unsafe) static var userDir = Ripple.user
+  nonisolated(unsafe) static var supportDir = Ripple.support
+  #else
+  static let userDir = Ripple.user
+  static let supportDir = Ripple.support
+  #endif
+  static let squirrelApp = Ripple.engine
+  static let sharedDir = squirrelApp.appending(components: "Contents", "SharedSupport")
+  static let logDir = Ripple.logs
   /// Where the files are copied before the first change in each session.
   nonisolated(unsafe) static var backupDir: URL = supportDir.appending(component: "Backups")
 
@@ -200,7 +195,7 @@ final class ConfigFile {
   static func header(for file: ConfigFile) -> String {
     let base = "\(file.id).yaml"
     return """
-      # 由「鼠须管设置」写入，也可以手动编辑。
+      # 由「Ripple 设置」写入，也可以手动编辑。
       # 这里的每一项按 Rime 的 patch 规则覆盖 \(base) 中的同名设置。
       patch:
 
@@ -217,26 +212,6 @@ final class ConfigFile {
     try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
     try? manager.copyItem(at: url, to: target)
     pruneBackups(keeping: 20)
-  }
-
-  /// Backups of the whole user folder (Rime-*.tar.gz, before installing rime-ice) are big, about
-  /// 16 MB with rime-ice's dictionaries: only the last few stay.
-  static func pruneFolderBackups(keeping count: Int) {
-    let manager = FileManager.default
-    let root = RimePaths.backupDir
-    func archives(in folder: String) -> [String] {
-      ((try? manager.contentsOfDirectory(atPath: root.appending(component: folder).path)) ?? [])
-        .filter { $0.hasPrefix("Rime-") && $0.hasSuffix(".tar.gz") }
-    }
-    let folders = ((try? manager.contentsOfDirectory(atPath: root.path)) ?? []).sorted().filter { !archives(in: $0).isEmpty }
-    for folder in folders.dropLast(count) {
-      for archive in archives(in: folder) {
-        try? manager.removeItem(at: root.appending(components: folder, archive))
-      }
-      if ((try? manager.contentsOfDirectory(atPath: root.appending(component: folder).path)) ?? []).isEmpty {
-        try? manager.removeItem(at: root.appending(component: folder))
-      }
-    }
   }
 
   static func pruneBackups(keeping count: Int) {

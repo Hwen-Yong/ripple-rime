@@ -27,6 +27,20 @@ struct IconTest {
     let restored = try MenuIcon.prepare(copy, in: next, pdf: original, choice: "默认")
     guard try Data(contentsOf: restored.appending(path: MenuIcon.iconPath)) == original,
           try Data(contentsOf: copy.appending(path: MenuIcon.iconPath)) == data else { fatalError("round trip") }
+    for (app, expected) in [(copy, data), (restored, original)] {
+      let name = MenuIcon.resourceName(expected)
+      let file = app.appending(path: "Contents/Resources/" + name)
+      let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: app.appending(path: "Contents/Info.plist")), format: nil) as! [String: Any]
+      let component = info["ComponentInputModeDict"] as! [String: Any]
+      let modes = component["tsInputModeListKey"] as! [String: [String: Any]]
+      guard try Data(contentsOf: file) == expected, modes.count == 2 else { fatalError("icon data") }
+      for mode in modes.values {
+        for key in ["tsInputModeMenuIconFileKey", "tsInputModeAlternateMenuIconFileKey", "tsInputModePaletteIconFileKey"] {
+          precondition(mode[key] as? String == name)
+        }
+      }
+    }
+    precondition(MenuIcon.resourceName(original) != MenuIcon.resourceName(data))
     print("PASS: 3 presets, PNG/PDF/ICNS, invalid input, signed replacement and restore")
   }
 }

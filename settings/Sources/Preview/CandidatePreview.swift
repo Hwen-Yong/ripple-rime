@@ -1,6 +1,6 @@
 //
 //  CandidatePreview.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  The real candidate panel (Squirrel's SquirrelPanel) over a sample document, with the
 //  settings as they are in this window, saved or not: what typing will look like.
@@ -36,7 +36,7 @@ struct CandidatePreview: View {
   var body: some View {
     @Bindable var state = state
     VStack(spacing: 10) {
-      PreviewCanvas(store: store, revision: store.revision, expanded: state.previewExpanded)
+      PreviewCanvas(store: store, revision: store.revision, expanded: state.previewExpanded, isVisible: state.page == .appearance)
         .frame(height: 188)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.separator))
@@ -72,13 +72,14 @@ struct PreviewCanvas: NSViewRepresentable {
   let store: SettingsStore
   let revision: Int
   let expanded: Bool
+  let isVisible: Bool
 
   func makeNSView(context: Context) -> PreviewCanvasView {
     PreviewCanvasView()
   }
 
   func updateNSView(_ view: PreviewCanvasView, context: Context) {
-    view.update(store: store, revision: revision, expanded: expanded)
+    view.update(store: store, revision: revision, expanded: expanded, isVisible: isVisible)
   }
 
   static func dismantleNSView(_ view: PreviewCanvasView, coordinator: ()) {
@@ -91,6 +92,7 @@ final class PreviewCanvasView: NSView {
   private var panel: SquirrelPanel?
   private var loadedRevision = -1
   private var expanded = false
+  private var isVisible = true
   private var generation = 0
   private var pageSize = 5
   private var labels = [String]()
@@ -110,7 +112,15 @@ final class PreviewCanvasView: NSView {
   private static let words = ["你好", "👋", "泥嚎", "你号", "拟好", "倪浩", "你", "尼", "泥", "呢", "拟", "逆", "腻", "妮", "霓",
                               "倪", "昵", "溺", "匿", "睨", "鲵", "伲", "怩", "旎", "坭", "铌", "祢", "猊", "妳", "苨"]
 
-  func update(store: SettingsStore, revision: Int, expanded: Bool) {
+  func update(store: SettingsStore, revision: Int, expanded: Bool, isVisible: Bool) {
+    self.isVisible = isVisible
+    if !isVisible {
+      if let panel {
+        panel.parent?.removeChildWindow(panel)
+        panel.hide()
+      }
+      return
+    }
     if panel == nil || revision != loadedRevision {
       loadTheme(store)
       loadedRevision = revision
@@ -126,7 +136,10 @@ final class PreviewCanvasView: NSView {
   private func loadTheme(_ store: SettingsStore) {
     let panel = self.panel ?? makePanel()
     let config = SquirrelConfig()
-    if config.open(yaml: store.squirrel.effective.documentText) {
+    // Drop unrelated app_options (and unused preset_color_schemes under native/glass) so
+    // serializing + re-parsing the preview YAML stays tiny and fast.
+    let previewYAML = Self.previewConfigText(store)
+    if config.open(yaml: previewYAML) {
       panel.load(config: config, forDarkMode: false)
       panel.load(config: config, forDarkMode: true)
     }
@@ -138,6 +151,18 @@ final class PreviewCanvasView: NSView {
     let horizontal = store.string(store.squirrel, "style/text_orientation") != "vertical"
     scrollMode = linear && horizontal && store.bool(store.squirrel, "style/scroll_mode/enable") == true
     maxRows = min(max(store.int(store.squirrel, "style/scroll_mode/max_rows") ?? 5, 2), 20)
+  }
+
+  private static func previewConfigText(_ store: SettingsStore) -> String {
+    let effective = store.squirrel.effective
+    guard let entries = effective.mapValue else { return effective.documentText }
+    let needsPresets = store.look == .preset
+    let kept = entries.filter { entry in
+      if entry.key == "app_options" { return false }
+      if !needsPresets && entry.key == "preset_color_schemes" { return false }
+      return true
+    }
+    return YAMLNode.map(kept).documentText
   }
 
   private func makePanel() -> SquirrelPanel {
@@ -186,7 +211,7 @@ final class PreviewCanvasView: NSView {
   }
 
   private func showPanel() {
-    guard let panel, let window, window.isVisible, !isHiddenOrHasHiddenAncestor, bounds.width > 0 else {
+    guard isVisible, let panel, let window, window.isVisible, !isHiddenOrHasHiddenAncestor, bounds.width > 0 else {
       panel?.hide()
       return
     }

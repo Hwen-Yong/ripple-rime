@@ -4,12 +4,13 @@ import InputMethodKit
 @main
 struct SquirrelApp {
   static let userDir = Ripple.user
+  static let stagingDir = Ripple.staging
   static let appDir = Bundle.main.bundleURL
   static let logDir = Ripple.logs
 
   static func main() {
     let bundle = Bundle.main
-    guard CommandLine.arguments.count == 1, let id = bundle.bundleIdentifier,
+    guard let id = bundle.bundleIdentifier,
           let name = bundle.object(forInfoDictionaryKey: "InputMethodConnectionName") as? String,
           let shared = bundle.sharedSupportPath, FileManager.default.changeCurrentDirectoryPath(shared)
     else { exit(64) }
@@ -19,7 +20,11 @@ struct SquirrelApp {
     app.delegate = delegate
     app.setActivationPolicy(.accessory)
     delegate.setupRime()
-    delegate.startRime(fullCheck: false)
+    // macOS can purge caches without changing any source YAML timestamps.
+    let cached = ["default.yaml", "squirrel.yaml"].allSatisfy {
+      FileManager.default.fileExists(atPath: stagingDir.appending(component: $0).path)
+    }
+    delegate.startRime(fullCheck: !cached)
     delegate.loadSettings()
     withExtendedLifetime((server, delegate)) { app.run() }
     delegate.rimeAPI.finalize()

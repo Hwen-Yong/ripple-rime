@@ -1,6 +1,6 @@
-# ohmyrime：鼠须管外观与卷轴模式
-# 安装脚本只在 ~/Library/Rime 中不存在同名文件时复制，不会覆盖你的修改。
-# 修改后在菜单栏「鼠须管 → 重新部署」生效（或 Control+Option+`）。
+# Ripple：输入法外观与卷轴模式
+# 安装脚本只在 ~/Library/Ripple 中不存在同名文件时复制，不会覆盖你的修改。
+# 修改后在菜单栏「涟漪输入法 → 重新部署」生效（或 Control+Option+`）。
 
 patch:
   # 卷轴模式只在横排单行候选（linear + horizontal）下生效
@@ -47,8 +47,8 @@ patch:
   style/motion: true
 
   # 鼠须管自带一大批常见应用（终端、编辑器、Alfred 之类）的默认英文预设，但大多数人
-  # 机器上根本没装这些。ohmyrime 只保留终端和 Safari 两个默认英文预设，想要别的自己在
-  # 「鼠须管设置 → 应用」页里加。下面这几条设成空，相当于关掉对应预设（规避 bug 用的那几条——
+  # 机器上根本没装这些。Ripple 只保留终端和 Safari 两个默认英文预设，想要别的自己在
+  # 「Ripple 设置 → 应用」页里加。下面这几条设成空，相当于关掉对应预设（规避 bug 用的那几条——
   # Chrome、Edge、Telegram、Alacritty——不动，它们和「默认英文」是两回事，删了候选框会错位）。
   app_options/com.apple.Spotlight: {}
   app_options/com.alfredapp.Alfred: {}

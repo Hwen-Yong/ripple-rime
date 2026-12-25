@@ -1,6 +1,6 @@
 //
 //  Deployer.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  Asks the running Squirrel to deploy (quietly: the settings app saves after every change), or
 //  only to reload its look, and hears how it went.
@@ -20,7 +20,7 @@ final class Deployer {
     case noAnswer
   }
 
-  static let squirrelIdentifier = "im.rime.inputmethod.Squirrel"
+  static let squirrelIdentifier = "com.hwen.inputmethod.Ripple"
   private(set) var state: State = .idle
   /// A deploy most are done well within (see the explanation in ContentView): still 「部署中」 or
   /// 「保存中」 past this many seconds without an answer, so the toolbar offers 「重新部署」 instead
@@ -52,7 +52,7 @@ final class Deployer {
   private var activity: NSObjectProtocol?
 
   init() {
-    observer = DistributedNotificationCenter.default().addObserver(forName: .init("SquirrelDeployDidFinishNotification"), object: nil, queue: .main) { [weak self] note in
+    observer = DistributedNotificationCenter.default().addObserver(forName: .init("com.hwen.Ripple.dev.DeployDidFinishNotification"), object: nil, queue: .main) { [weak self] note in
       let outcome = note.object as? String
       MainActor.assumeIsolated { self?.finished(outcome) }
     }
@@ -85,7 +85,7 @@ final class Deployer {
     isSlow = false
     if activity == nil {
       activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled],
-                                                        reason: "等鼠须管回应部署")
+                                                        reason: "等待 Ripple 完成部署")
     }
     if isSquirrelRunning {
       postReload()
@@ -127,12 +127,8 @@ final class Deployer {
   }
 
   private func postReload() {
-    DistributedNotificationCenter.default().postNotificationName(.init("SquirrelReloadNotification"), object: styleOnly ? "style" : "quiet",
+    DistributedNotificationCenter.default().postNotificationName(.init("com.hwen.Ripple.dev.ReloadNotification"), object: styleOnly ? "style" : "quiet",
                                                                  userInfo: nil, deliverImmediately: true)
-  }
-
-  func syncUserData() {
-    DistributedNotificationCenter.default().postNotificationName(.init("SquirrelSyncNotification"), object: nil, userInfo: nil, deliverImmediately: true)
   }
 
   private func endActivity() {
@@ -170,7 +166,7 @@ final class Deployer {
 
   /// Lines of Rime's error log written since a time ("E20261019 22:19:20.351529 …").
   nonisolated static func errorLines(since date: Date) -> [String] {
-    let link = RimePaths.logDir.appending(component: "rime.squirrel.ERROR")
+    let link = RimePaths.logDir.appending(component: "rime.ripple.ERROR")
     guard let text = try? String(contentsOf: link.resolvingSymlinksInPath(), encoding: .utf8) else { return [] }
     let formatter = DateFormatter()
     formatter.dateFormat = "yyyyMMdd HH:mm:ss"

@@ -1,6 +1,6 @@
 //
 //  Controls.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  Form rows shared by the pages.
 //

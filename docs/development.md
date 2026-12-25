@@ -1,21 +1,53 @@
 # Ripple for Rime 技术文档
 
-本分支的涟漪输入法使用下方 Ripple 独立开发流程。目录结构之后保留上游 ohmyrime 的实现与发布说明。
-
+- [Ripple 离线安装包](#ripple-离线安装包)
 - [Ripple 独立开发](#ripple-独立开发)
-- [目录结构](#目录结构)
-- [构建与安装](#构建与安装)
-- [常见问题](#常见问题)
+- [迁移与恢复](#迁移与恢复)
+- [跟踪 Squirrel 上游](#跟踪-squirrel-上游)
 - [卷轴模式](#卷轴模式)
 - [液态玻璃外观](#液态玻璃外观)
-- [设置 App](#设置-app)
-- [雾凇拼音](#雾凇拼音)
-- [开发](#开发)
-- [发布](#发布)
+- [设置与部署](#设置与部署)
+
+## Ripple 离线安装包
+
+在 Apple 芯片 Mac 上使用 Xcode 和 Python 3.9+ 构建。依赖准备完成后，可离线重复打包。
+
+```bash
+./scripts/ripple-package.sh
+./scripts/ripple-package-test.sh build/release/Ripple-0.1.0-arm64-local.dmg
+```
+
+版本号在 `tools/ripple/distribution.py`。未配置签名时输出带 `-local` 的临时签名 DMG 与 SHA-256 校验文件，仅供本机验证。测试只读挂载映像，在 `build/release/test.*` 模拟用户目录，替代系统注册回调，检查冲突、失败回滚、升级保留、动态库路径、词典和外观部署、首选词及翻页。测试不切换或注册真实输入源。
+
+公开发布时需预先配置钥匙串中的 Developer ID Application 身份与 notarytool 凭据。设置以下两个环境变量会向 Apple 提交应用与磁盘映像以公证。请勿将凭据、钥匙串或本机用户数据加入仓库。
+
+```bash
+RIPPLE_SIGN_IDENTITY='Developer ID Application: 名称 (团队 ID)' \
+RIPPLE_NOTARY_PROFILE='ripple-notary' ./scripts/ripple-package.sh
+./scripts/ripple-package-test.sh build/release/Ripple-0.1.0-arm64.dmg
+(cd build/release && shasum -a 256 -c Ripple-0.1.0-arm64.dmg.sha256)
+```
+
+签名从动态库到应用逐层完成。引擎和设置应用分别公证并附加票据后再嵌入安装器，最后签名、公证并验证 DMG。发布前还需在未安装开发工具的干净 Mac 上从浏览器下载，验证系统安全检查、键盘设置、首次输入和迁移。公开发布时提供对应源代码和许可信息。
+
+### 正式版输入源图标
+
+构建时为默认、微风、叶片、键盘分别生成完整引擎并签名。公开发布时每个引擎单独公证并附加票据。归档时去掉各版本完全相同的 Frameworks 与 SharedSupport，其他文件连同签名、票据及预览图由设置应用携带。安装器升级时从新包恢复上次选择的内置样式。
+
+切换时先检查图标归档摘要和引擎签名，在临时目录用当前引擎的公共文件补齐已签名版本，严格验证完整签名后才交换。正式版不编译临时重签逻辑，也不接受外部图片。应用图标 Ripple.icns 始终相同。切换后沿用开发版的注册、失败回滚与系统图标刷新逻辑。
+
+在没有 Developer ID 的机器上，可用本地签名验证相同的预设选择代码。此测试不会注册系统输入源，也不验证 Apple 公证和真实桌面显示。
+
+```bash
+RIPPLE_PRESET_ONLY=1 ./scripts/ripple-package.sh
+./scripts/ripple-package-test.sh build/release/Ripple-0.1.0-arm64-presets-local.dmg
+```
+
+安装目标为 `~/Library/Input Methods/RippleIME.app` 与 `~/Applications/Ripple 设置.app`，不依赖构建目录。首次安装仅从仓库的三个默认模板创建 `~/Library/Ripple/`。升级不覆盖用户目录，替换应用后若注册失败会尝试回滚。安装器不会覆盖已注册的开发版或同名第三方应用。
 
 ## Ripple 独立开发
 
-在 Apple 芯片 Mac 上双击 `scripts/ripple.command`，或从仓库根目录执行以下命令。首次准备需要 Python 3.9 以上、Swift 工具链和项目依赖。新检出先运行 `scripts/build.sh` 取得 librime、Sparkle、Plum、OpenCC 和 `.cache/rime-ice/full.zip`，不运行安装脚本。开发版不依赖已安装的鼠须管。优先使用已完成首次启动的 Xcode，也支持本机 Command Line Tools 的 SwiftUI.State 兼容模式。
+在 Apple 芯片 Mac 上双击 `scripts/ripple.command`，或从仓库根目录执行以下命令。首次准备需要 Python 3.9 以上、Swift 工具链和项目依赖。新检出先运行 `scripts/build.sh` 取得 librime、Sparkle、Plum、OpenCC 和 `.cache/rime-frost/rime-frost-schemas.zip`，不运行安装脚本。开发版不依赖已安装的鼠须管。优先使用已完成首次启动的 Xcode，也支持本机 Command Line Tools 的 SwiftUI.State 兼容模式。
 
 | 命令 | 操作 |
 |---|---|
@@ -25,22 +57,66 @@
 | `scripts/ripple.command status` | 查看进程和开发窗口大小 |
 | `scripts/ripple.command test` | 在两进程运行且初次部署完成后，要求开发引擎重新部署并检查响应 |
 | `scripts/ripple.command stop` | 只退出本工作区的两个开发进程 |
+| `scripts/test-settings.sh` | 用项目模板测试设置读写和方案选项，可传入测试引擎的绝对路径 |
 | `scripts/ripple-smoke.sh` | 用开发版资源和配置副本验证按键，可在命令后指定按键 |
-| `scripts/ripple-panel.sh` | 在 Mac 图形会话中测试开发版卷轴和面板，图像保存在 build/ripple/panel.*/run 下 |
+| `scripts/ripple-panel.sh` | 在 Mac 图形会话中测试开发版卷轴和面板，面板快照保存在 `build/ripple/panel.*/out` 和 `build/ripple/panel.*/visual/out` |
 
-开发版使用 `build/ripple/` 下的 `Ripple 设置.app` 和 `RippleIME.app`，目录在编译时固定，直接打开也不会回退到正式配置。移动项目后请重新构建。配置与用户词库位于 `Rime/`，首次用雾凇拼音和仓库模板初始化。日志、备份和构建缓存分别在 `Logs/`、`Support/Backups/`、`Cache/`。重新构建保留开发数据，清理整个 build 目录会丢失这些数据。
+未注册时，设置和引擎使用 `build/ripple/Rime/` 预览，以仓库中的默认配置模板初始化，预览缓存位于 `build/ripple/Cache/RimeBuild/`。注册后使用 `~/Library/Ripple/`，日志位于 `~/Library/Logs/Ripple/`，设置备份位于 `~/Library/Application Support/Ripple/Backups/`。引擎可脱离工作区读取用户数据。设置程序、图标工具和编译器缓存仍在 `build/ripple/`，请保留此目录。
 
-开发版的设置标识符为 `com.hwen.Ripple.Settings`，引擎和输入源使用 `com.hwen.inputmethod.Ripple`，IMK 连接名为 `Ripple_Connection`，进程间通知使用 `com.hwen.Ripple.dev.` 前缀。开发版不向系统注册、启用或切换输入源，不包含安装器、卸载器、同步或更新入口。打开外观页查看候选框，在其他应用打字仍使用当前系统输入法。隔离针对本地开发流程，不提供操作系统沙箱。不要将正式数据软链接到开发目录或加载未经检查的 Lua 脚本。原版安装、卸载和发布命令仍使用正式路径，不能用于启动开发版。
+开发版的设置标识符为 `com.hwen.Ripple.Settings`，引擎和输入源使用 `com.hwen.inputmethod.Ripple`，IMK 连接名为 `Ripple_Connection`，进程间通知使用 `com.hwen.Ripple.dev.` 前缀。默认构建不注册输入源。首次注册需单独执行注册脚本，启用和切换由用户完成。隔离针对本地开发流程，不提供操作系统沙箱。不要将正式数据软链接到开发目录或加载未经检查的 Lua 脚本。
 
-日常修改 `settings/Sources` 和 `tools/ripple/`。开发专用入口、图标和简化的词库、关于页面位于 `tools/ripple/`。构建脚本只对生成副本替换路径、通知和系统操作，Swift 源码副本在 `build/ripple/RippleSettings` 和 `build/ripple/RippleIME`，不要直接修改。上游代码结构变化导致生成失败时，请检查 `tools/ripple/build.py` 的匹配规则。调试时在 Xcode 的 Debug 菜单附加到 RippleSettings 或 RippleIME。不要运行原 Squirrel scheme 调试开发版。
+日常修改 `settings/Sources` 和 `tools/ripple/`。开发专用入口、图标和简化的词库、关于页面位于 `tools/ripple/`。构建脚本在临时副本中应用上游适配，Swift 源码副本在 `build/ripple/RippleSettings` 和 `build/ripple/RippleIME`，不要直接修改。上游代码结构变化导致生成失败时，请检查 `tools/ripple/build.py` 的匹配规则。调试时在 Xcode 的 Debug 菜单附加到 RippleSettings 或 RippleIME。不要运行原 Squirrel scheme 调试开发版。
+
+### 注册到当前用户
+
+构建后运行 `scripts/ripple-register.sh`。脚本会先在临时目录测试，核验签名和标识，再停止 Ripple、将引擎移到 `~/Library/Input Methods/RippleIME.app`，并将原构建路径链接到该引擎。目标位置已有其他副本时会停止。注册只调用 TISRegisterInputSource，不操作 Squirrel，不写系统级目录。仅测试安装流程可运行 `bash scripts/test-install.sh --ripple`。
+
+在系统设置的键盘页编辑输入源，点「＋」并在简体中文下添加 Ripple - Simplified（涟漪输入法 · 简体）。保留原有的 Squirrel。在菜单栏选择 Ripple 后，可在文本编辑中输入 `nihao` 并按 Tab 查看卷轴。默认方案为白霜拼音（`rime_frost`），可在 Ripple 设置的「拼音方案」页管理已添加的输入方案：仅展示当前已添加的方案（每类方案最多保留一种子方案）并支持行内切换同分类变体与拖动排序，底部通过 `+` / `−` 添加（弹出尚未添加的方案分类及对应子方案）或移除方案；紧随输入方案下方的「辅助码」区块支持开关反引号辅助码筛选并在多种主流码表间切换（墨奇辅助码、自然码辅助码、小鹤形码、五笔 86 辅助码、仓颉五代首尾码，对全拼与已启用的双拼同时生效，切换非墨奇码表时自动停用墨奇单字表和拆字提示，码表与扩展后的 `aux_lookup_filter.lua` 位于 `rime/lua/` 并在构建时打包到引擎）；下方还可按需下载或导入本地万象 LMDG 语法模型（`wanxiang-lts-zh-hans.gram`，配合内置 `librime-octagram` 增强整句与上下文选词），以及设置新输入框默认状态与模糊音；中英切换、翻页、以词定字、方案选单与标点按键集中在「快捷键」页，每页候选数位于「外观 → 布局」。请先切回其他输入法再重新编译或换图标，以免中断正在输入的内容。
+
+注册后，后续编译会核验并替换用户目录中的 Ripple 引擎。后续构建不写入已迁移的配置和词库。停用时先切换到其他输入法，再在系统设置移除 Ripple。停止使用前不要移动或清理工作区。
+
+### 数据目录
+
+| 位置 | 内容 |
+|---|---|
+| `RippleIME.app/Contents/SharedSupport/` | 内置白霜输入方案、词典、OpenCC、Lua 脚本、辅助码和默认语法模型。构建只使用发行包和项目资源。 |
+| `~/Library/Ripple/` | 自定义配置、短语、学习词库、设备标识、用户选择的附加模型及与内置版本不同的资源。用户文件优先。 |
+| `~/Library/Caches/Ripple/build/` | librime 的 `staging_dir`，引擎和设置共用。缓存缺失时启动会重新部署。 |
+| `~/Library/Caches/Ripple/Downloads/` | 设置中的下载缓存。 |
+| `~/Library/Application Support/Ripple/Migrations/` | 升级和手动迁移前的完整快照，可能包含旧缓存和词库。 |
+
+只需备份用户数据和自己保留的迁移快照，无需备份可重新生成的缓存。清理缓存前请切到 ABC 并退出 Ripple。旧格式恢复后，退出引擎和设置再运行 `scripts/ripple-upgrade-data.sh`，随后启动 Ripple。只恢复个人配置时也要重建缓存。
+
+### 迁移与恢复
+
+- 旧目录分离和导入共用 `RimeMigration`。先在临时目录复制并校验个人文件，再逐个比对内置资源，只去除相同副本。原版纠错脚本使用构建时保存的上游原件比对，新版还会查找内置纠错词表。修改过的词典、脚本、方案和模型保留在用户目录中。自定义配置、短语、设备标识和学习词库不参与去重。
+- 迁移不复用旧编译结果。切换前清空专用缓存，回退时同样重新生成。旧版升级保留整个原目录，备份占用的空间不会随目录拆分释放。
+
+- 首次注册和旧版升级时，`tools/ripple/seed.py` 在 Ripple 退出后将工作区数据复制到临时目录，逐文件比对，再以排他重命名创建 `~/Library/Ripple/`。保留原数据和安装标识。已有目标不会被覆盖，不会自动导入鼠须管的数据。
+- 注册后首次打开设置会出现安装引导。后续使用「词库与部署 → 迁移 Rime 数据…」。手动选择包含配置的可信目录，默认来源为 `~/Library/Rime/`。切至 ABC 并停止源输入法，或使用离线备份。只切换输入源可能仍占用数据库。Lua 脚本会随方案加载，请先核对来源。
+- 确认后暂时停止 Ripple，保留目标独有文件，导入配置、方案、短语、词典、脚本和模型。跳过来源的 `build`、`sync`、`installation.yaml` 和缓存。同名配置按文件替换，不逐项合并。勾选个人学习词库后同名 `.userdb` 整体替换，不勾选则保留 Ripple 的学习记录。占用中的数据库、链接、路径重叠会中止对应导入。
+- 复制校验后，目录原子交换，旧目录保留在 `~/Library/Application Support/Ripple/Migrations/`。部署报错或超时时会尝试换回旧目录。若需手动恢复，切到 ABC 并退出 Ripple 和设置，把当前 `~/Library/Ripple` 改名留存，再将所选完整备份复制为 `~/Library/Ripple`，重新打开并部署。备份含个人数据，请妥善保存。
+- 使用 `scripts/ripple-migration-test.sh` 在模拟目录中测试导入、冲突、词库锁和回退。使用 `bash scripts/test-install.sh --ripple` 测试注册路径和碰撞保护。测试不需要原鼠须管的用户数据。
+
+### 输入法菜单
+
+Ripple 在构建时读取上游的 `Localizable.xcstrings`，为简体中文、繁体中文和英文生成菜单与应用名称资源。简体中文下，菜单标题与应用名称均显示「涟漪输入法」。构建时将 `CFBundleName` 同时写入 `InfoPlist.strings` 和 `Localizable.strings`。菜单中的「涟漪输入法设置…」打开设置应用，「打开配置文件夹…」进入当前数据目录（注册后为 `~/Library/Ripple/`）。开发版仍禁用同步和更新操作。
 
 ### 更换 Ripple 输入源图标
 
-在「外观 → 菜单栏输入源 → RIME 图标」选择默认、微风、叶片、键盘，或点「选择文件…」导入透明背景的 PNG、PDF、ICNS（最多 10 MB，PDF 取首页）。图标按透明度生成单色模板，整张不透明的图片会显示成实心矩形。先看浅色和深色预览，再点「应用图标」。取消会撤销尚未应用的选择。恢复时点「恢复默认」后再点「应用图标」。
+开发版在「外观 → 菜单栏输入源 → RIME 图标」选择默认、微风、叶片、键盘，或点「选择文件…」导入透明背景的 PNG、PDF、ICNS（最多 10 MB，PDF 取首页）。图标按透明度生成单色模板，整张不透明的图片会显示成实心矩形。先看浅色和深色预览，再点「应用图标」。取消会撤销尚未应用的选择。恢复时点「恢复默认」后再点「应用图标」。
 
-开发版只替换项目内 RippleIME.app 的 22 × 16 pt 输入源资源，简体和繁体共用。设置程序会在副本上签名、校验，然后交换应用包并重新启动之前运行的开发引擎。自定义图标和选择记录保存在开发引擎包中，常规重新构建会保留，删除该包会丢失选择。开发版未注册系统输入源，实际系统菜单栏仍显示当前输入法图标。「中 / A」状态和应用图标不受影响。
+开发版只替换当前 RippleIME.app 的 22 × 16 pt 输入源资源，简体和繁体共用。图标文件名包含 PDF 内容的 SHA-256 前 20 位，每次应用都更新两种模式的菜单、备用菜单和调色板图标路径，同时保留 `rime.pdf` 供设置预览。设置程序会在副本上签名、校验，然后交换应用包并重新启动之前运行的开发引擎。自定义图标和选择记录保存在开发引擎包中，常规重新构建会保留，删除该包会丢失选择。已注册的 Ripple 在应用图标成功后会自动重启一次当前用户的 TextInputMenuAgent，所有输入源共用的菜单会短暂消失。Caps Lock 切换时光标旁的气泡由 CursorUIViewService 显示。应用图标后，设置会核对进程所属用户、标识和路径，请求当前用户的气泡服务退出。若一秒后同一服务仍在运行，会再次核验并强制结束该服务，由 macOS 按需重新启动。不会操作系统账户的同名服务或 TextInputSwitcher。若无法确认刷新成功，设置会提示并保留已保存的图标。未注册、仅预览、取消或应用失败时不会重启菜单。「中 / A」状态和应用图标不受影响。
+
+可用 `swiftc tools/tis-props.swift -o build/tis-props && build/tis-props com.hwen.inputmethod.Ripple` 查看系统登记的图标路径。该路径只反映输入源注册信息，菜单栏可能仍缓存旧图案。
 
 运行 `scripts/ripple-icon-test.sh` 可在临时副本上检查预设、导入、无效文件、签名及还原。实现位于 `tools/ripple/IconSection.swift`、`IconImage.swift`、`MenuIcon.swift`，开发构建脚本将它们接入外观页。
+
+### 候选框翻页箭头
+
+在 Ripple 设置的「外观」页开启「显示翻页箭头」（`style/show_paging`）。横排时箭头在候选框左侧，竖排时在上方。首页只显示下一页，末页只显示上一页。只有一页时不预留箭头位置。此选项可独立于卷轴模式使用。
+
+设置预览与输入法共用面板代码。玻璃主题使用系统次要标签色绘制箭头，窗口和背景只计算一次箭头宽度。箭头尺寸、上下间距与左右间距分别由 `pagingArrowScale`、`pagingArrowGap`、`pagingLeftPaddingFactor`、`pagingRightPaddingFactor` 独立控制；液态玻璃下箭头锚定在首项候选胶囊左侧固定距离，调节 `border_width`（左右留白）时外侧留白随面板同步增减，箭头跟随候选词移动且尺寸不变，极小留白时自动保持防重叠间距。点击热区覆盖箭头至首项胶囊前的对应半格区域，不随绘制尺寸缩小。`scripts/ripple-panel.sh` 会检查横排、竖排、单行、单列和卷轴展开时的背景边界、文字留白、箭头热区、首末项点击位置以及不同 `border_width` 下的锚定与尺寸不变性。
 
 ### 跟踪 Squirrel 上游
 
@@ -68,100 +144,7 @@ scripts/ripple-panel.sh
 git diff --submodule=log -- squirrel
 ```
 
-通过后在主仓库暂存 `squirrel` 指针和适配文件。恢复命令只恢复 Git 管理的版本，编译产物与手工准备的依赖需按对应版本重建。下文涉及维护者向 Squirrel 提交代码的操作属于上游项目的历史说明，不适用于 Ripple。
-
-## 目录结构
-
-| 路径 | 内容 |
-|---|---|
-| `squirrel/` | 官方 [rime/squirrel](https://github.com/rime/squirrel) 只读子模块，见[跟踪 Squirrel 上游](#跟踪-squirrel-上游) |
-| `settings/` | 「鼠须管设置」（SwiftUI）。它同时是安装器：里面带着鼠须管和雾凇拼音 |
-| `rime/` | Rime 用户配置模板，安装时复制到 `~/Library/Rime`，不覆盖已有文件 |
-| `scripts/` | 脚本，见下表 |
-| `tools/` | `rime-smoke.c`：用本地 librime 部署配置并打印按键结果；`tis-props.swift`：只读查看系统输入法框架里的输入源状态 |
-| `docs/` | 本文档；`images/` 是 README 的截图 |
-
-| 脚本 | 用途 |
-|---|---|
-| `build.sh` | 构建鼠须管和设置 App |
-| `build-settings.sh` | 只构建设置 App（要先有一次 `build.sh` 的产物） |
-| `install.sh` | 安装；没装雾凇拼音时一并安装 |
-| `uninstall.sh` | 卸载 |
-| `rime-ice.sh` | 安装或更新雾凇拼音 |
-| `rime-smoke.sh` | 冒烟测试：用 librime 部署一份配置副本，打印按键结果 |
-| `test-settings.sh` | 设置 App 的模型测试 |
-| `test-install.sh` | 安装 / 卸载脚本的测试，都在 `build/install-test` 的假目录里做 |
-| `readme-shots.sh` | 重新生成 README 截图 |
-| `package.sh` | 打预编译安装包，见[发布](#发布) |
-
-## 构建与安装
-
-`build.sh`：
-- 刚 clone 下来时，先取 `squirrel` 子模块（它自己的子模块 librime 只取头文件需要的浅克隆）。
-- 第一次运行时下载预编译的 librime 1.17.0（带 lua、octagram、predict 插件）、Sparkle 和默认方案。librime 源码子模块只用来提供头文件。
-- 然后运行 `make release ARCHS=$(uname -m)`，最后运行 `build-settings.sh`。
-- 脚本不设置代理：需要的话自己 `export https_proxy=…`，git 和 curl 都会用。
-
-`build-settings.sh`：
-- 编出 `build/settings/鼠须管设置.app`，里面除了 App 自己，还有它当安装器要用的东西（`Contents/Resources`）：
-
-  | 内容 | 是什么 |
-  |---|---|
-  | `Payload/Squirrel.zip` | 刚构建好的鼠须管（`ditto` 压缩，保留签名在扩展属性里） |
-  | `Payload/rime-ice.zip` | 雾凇拼音的 `full.zip`（`.cache/rime-ice/full.zip`，没有就先下载一次） |
-  | `scripts/` | `install.sh`、`uninstall.sh`、`rime-ice.sh` |
-  | `rime/` | ohmyrime 的配置模板 |
-
-- `Info.plist` 里记下 `OhmyrimeSquirrelHash`（鼠须管可执行文件的 SHA-256）和 `OhmyrimeRimeIceVersion`。设置 App 用它判断已装的鼠须管是不是自己带的这一版。
-
-`install.sh`：同一个脚本两种用法，靠「身边有没有 `Payload/`」自己判断。
-
-- **App 里那一份**（`Contents/Resources/scripts/install.sh`）：鼠须管从 `Payload/Squirrel.zip` 解压，雾凇拼音用 `Payload/rime-ice.zip`，全程不联网。
-- **仓库里那一份**（`scripts/install.sh`）：用 `squirrel/build` 和 `build/settings` 的产物，雾凇拼音用 `.cache/rime-ice/full.zip`。
-- 鼠须管装到 `/Library/Input Methods`，会弹一次管理员密码框，只动 `Squirrel.app`。
-  - 先完整复制到同目录的临时文件夹，再改名对调。如果先删后拷，app 不在的那几秒里系统重建输入法缓存，就会把鼠须管丢掉。
-  - 用 `ditto` 复制，不用 `rsync`：`rsync` 会破坏 `Contents/MacOS/rime-install` 的签名（它存放在扩展属性里）。
-  - 去掉下载带来的隔离标记（`com.apple.quarantine`）：App 没有经过 Apple 公证，带着标记的输入法会被拦下。设置 App 也一样。
-- 雾凇拼音：装过的就跳过（更新在设置 App 里做）；加 `--no-rime-ice` 不装。没装上时不写只启用雾凇拼音的 `default.custom.yaml`，鼠须管先用自带的朙月拼音，不会变成只能打英文。
-- 用户配置只补充缺失的文件，不覆盖已有修改。
-- 注册输入源，但**不启用、不切换**：添加第三方输入法要用户自己在系统设置里做。
-  - 重装（`com.apple.inputsources` 里本来就有鼠须管）时会再确认几次，丢了就重新注册。
-  - 第一次安装不等：用户去系统设置添加时缓存早就建好了。
-- 「鼠须管设置」装到 `/Applications`，不用密码；写不了时装到 `~/Applications`。正在运行的旧副本会被关掉，运行安装的这个 App 自己不关。
-- 最后写下 `~/Library/Application Support/鼠须管设置/installed.json`（版本、鼠须管哈希、时间），并在后台启动一次鼠须管：新装的输入法在本次登录内可能拉不起来。
-- 以 `==> ` 开头的行是步骤，设置 App 用它们显示进度。`OHMYRIME_TEST_ROOT=<目录>` 把安装位置都换到那个目录，并跳过要系统配合的步骤（管理员密码、注册、结束和启动进程），供 `test-install.sh` 使用。
-
-`uninstall.sh`：
-- 从输入法里移除鼠须管，删除鼠须管和「鼠须管设置」。
-- 默认保留 `~/Library/Rime`；加 `--purge` 连同配置、词库、备份、缓存和偏好设置一起删除。
-- 设置 App 的「词库与部署 → 卸载」运行的是 App 里那一份，参数和命令行一样；删完 App 自己退出。
-
-macOS 上的三点限制（照实测写的）：
-- 命令行启用第三方输入法（`TISEnableInputSource`）不靠得住：可能返回成功但没生效，所以添加这一步要用户在系统设置里点几下，App 只负责引导和确认。
-- 系统重建输入法列表时不扫描 `~/Library/Input Methods`，装在那里会时有时无，所以装到 `/Library/Input Methods`。
-- 没公证的 App 第一次打开会被 Gatekeeper 拦下，要在「隐私与安全性」里点「仍要打开」。安装脚本能去掉隔离标记，所以被拦的只有用户从浏览器下载的这一个 App。
-
-## 常见问题
-
-**双击「鼠须管设置」打不开，说无法验证开发者**
-- 原因：App 没有经过 Apple 公证。macOS 15 起不能右键打开，要显式放行。
-- 解决：打开「系统设置 → 隐私与安全性」，在「安全性」里点「仍要打开」，输入密码。
-
-**欢迎页点「添加鼠须管」之后还没加上**
-- macOS 只让用户自己添加第三方输入法，App 不能代做。两种情况：
-  - 系统弹出「允许××启用第三方输入法」：点「允许」。
-  - 没弹或点了没生效：App 会打开系统设置的「键盘」页，并在右上角浮一张提示卡，照三步做：输入法右边的「编辑…」→ 左下角「+」→「简体中文」里的「鼠须管」。
-- 加好后欢迎页会自己打勾，提示卡也会消失。以后随时可以从菜单栏「鼠须管设置 → 欢迎使用 ohmyrime…」回到这一步。
-
-**切到鼠须管后只能打英文、没有候选框**
-- 原因：鼠须管进程没起来，日志里是 `imklaunchagent: LaunchInputMethod() Error, status=-50`。
-- 解决：运行 `open -g "/Library/Input Methods/Squirrel.app"`，或者点欢迎页「试一试」里的「启动鼠须管」。`install.sh` 最后会自动做这一步；注销重新登录后，由系统自动启动。
-- 另一种可能：启用的方案找不到方案文件，比如没装雾凇拼音。设置 App 会在每页顶部提示，「输入」页把这些方案标成「未安装」。
-
-**菜单里有鼠须管却选不中**（系统设置里也可能加不上）
-- 原因：系统的输入法缓存把它丢了，常见于刚替换完 app。
-- 解决：运行 `"/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel" --register-input-source` 重新注册。重装时 `install.sh` 会自动确认几次，丢了就重新注册；欢迎页在等用户添加时也会每秒看一眼，发现丢了就重新注册。
-- 查看系统是否认得它：运行 `swiftc tools/tis-props.swift -o build/tis-props && build/tis-props rime`，能列出 `im.rime.inputmethod.Squirrel.Hans` 就说明认得。
+通过后在主仓库暂存 `squirrel` 指针和适配文件。恢复命令只恢复 Git 管理的版本，编译产物与手工准备的依赖需按对应版本重建。
 
 ## 卷轴模式
 
@@ -177,7 +160,7 @@ macOS 上的三点限制（照实测写的）：
 | 鼠标 | 点选、悬停高亮 | 可点选任意一行 |
 | 继续输入、退格、Esc | — | 自动收起 |
 
-配置（`~/Library/Rime/squirrel.custom.yaml`；设置 App 的「外观」页也能改）：
+配置（`~/Library/Ripple/squirrel.custom.yaml`；设置 App 的「外观」页也能改）：
 
 ```yaml
 patch:
@@ -194,7 +177,7 @@ patch:
 
 ## 液态玻璃外观
 
-参照微信输入法的玻璃主题（v10，本机的 `../wetype` 项目，只读参考）做，尺寸逐项对过它的实拍截图：
+玻璃主题的布局和系统兼容处理如下。
 
 - 背景：macOS 26 起用系统液态玻璃（`NSGlassEffectView`，regular 样式），更早的系统用毛玻璃。
   - 单行是胶囊形，展开后是 18 pt 圆角。
@@ -209,7 +192,7 @@ patch:
   - 动画中途反向，会从当前位置接着走。系统开了「减弱动态效果」时不播放。
 - emoji 一律用彩色字体：苹方里 🉑 🉐 等是黑白字形。
 
-配置项（`~/Library/Rime/squirrel.custom.yaml`）：
+配置项（`~/Library/Ripple/squirrel.custom.yaml`）：
 
 | 配置 | 默认 | 说明 |
 |---|---|---|
@@ -226,47 +209,12 @@ patch:
 | `style/base_offset` | `-1.5` | 文字在面板里整体上下移动（负数向下），选中胶囊不动 |
 | `style/motion` | `true` | 展开 / 收起动效 |
 
-- 本 fork 新增的项：`glass_style`、`hilited_font_face`、`candidate_spacing`、`scroll_mode/column_width`、`motion`，以及 `system` 字体。
+- Ripple 适配项：`glass_style`、`hilited_font_face`、`candidate_spacing`、`scroll_mode/column_width`、`motion`，以及 `system` 字体。
 - 和上游鼠须管含义不同的：原生配色加 `translucency` 的外观，以及液态玻璃下 `corner_radius`、`border_*`、`base_offset` 的含义。
 
-预览和对比工具：
-- `squirrel/tests/scroll_mode/preview.sh [某个 squirrel.custom.yaml] [输出目录]`：用 `~/Library/Rime` 的一份副本和给定配置，在屏幕上显示几秒钟测试窗口和真实候选框。
-  - 截取浅色和深色下的单行、展开、带注释三种状态，以及展开 / 收起动画的中间帧，并打印动画过程中的窗口尺寸。
-  - 默认输出到 `squirrel/build/preview/out`。截图前会检查截图区域里只有测试程序自己的窗口，有别的窗口挡着就跳过。
-- `squirrel/tests/scroll_mode/measure.py <截图> [x y 宽 高]`：量出蓝色胶囊、白字、序号与候选之间的间距，用来和微信输入法的截图对比。
-- `squirrel/tests/scroll_mode/contact-sheet.swift`：把多张截图拼成一张对比图。
+## 设置与部署
 
-## 设置 App
-
-### 欢迎页和安装器
-
-- 打开时先看状态（`InstallState`）：装的是不是自己带的这一版鼠须管、有没有加进输入法、鼠须管在不在运行。
-  - 有事情要做，就显示欢迎页：安装 → 添加输入法 → 选择方案 → 试一试。
-  - 都装好了就直接是设置。菜单里的「欢迎使用 ohmyrime…」随时可以回到欢迎页。
-- 从下载目录打开时，装完会自动换成 `/Applications` 里装着的那一份（`finishWelcome`），下载的那份退出。
-- 「安装」运行 App 里的 `install.sh`，输出到界面（`ScriptRunner` 把 `==>` 开头的行当步骤）。
-  - 换掉的是自己带的上一版、或者官方鼠须管：`OhmyrimeSquirrelHash` 和已装的比对。
-  - 已装的是另一个更新版本（`installed.json` 记着是更新版本装的）：只提示，不降级。
-- 「添加输入法」先请系统帮忙（`TISEnableInputSource`），不成就打开系统设置的「键盘」并浮出提示卡（`AddGuidePanel`，`nonactivatingPanel`，不抢焦点）。
-  - 等的时候每秒看一次状态：`com.apple.inputsources` 的 `AppleEnabledThirdPartyInputSources` 里有鼠须管、并且 TIS 说它已启用，才算加好。
-  - 另外两种记录位置也兼容：早期的 `com.apple.HIToolbox` 的 `AppleEnabledInputSources`。
-  - 发现系统又把它丢了（TIS 里没有），就重新注册一次。
-- 每页顶部的提示条（`InstallBanner`）在鼠须管没装、版本不一样、或没加进输入法时出现，点一下回到欢迎页。
-- 「词库与部署 → 卸载」运行 App 里的 `uninstall.sh`，可以选连配置和词库一起删；删完 App 自己退出。
-
-### 页面和写入的文件
-
-| 页面 | 能设置的 | 写到 |
-|---|---|---|
-| 外观 | 液态玻璃 / 系统配色 / 预设配色，玻璃质感，一行或一列、横排或竖排，卷轴模式（行数、Tab 翻页、列宽），字体和字号、选中项字重，候选格式，圆角、留白、间距、行距，动效，菜单栏图标，部署通知；顶部是实时预览 | `squirrel.custom.yaml` |
-| 输入 | 启用哪些方案和顺序（找不到方案文件的标「未安装」），没启用的都收在「更多方案」里；每页候选数，中文标点下 `/` 打成「、」，左右 Shift / Control / Caps Lock 怎样切换中英，翻页键（`-` `=` / `,` `.` / `[` `]` / Tab），以词定字，方案选单快捷键 | `default.custom.yaml` |
-| 雾凇拼音 | 安装或更新雾凇拼音；新输入框的默认状态（中英、标点、简繁、Emoji、全角、单字优先），模糊音（z/zh、n/l、an/ang 等 10 组） | `rime_ice.custom.yaml`，启用的双拼方案也一起改 |
-| 应用 | 按应用设置默认英文、不内嵌编码、Vim 模式；可以添加、移除应用。默认只有终端和 Safari 两个预设；这台机器没装、也没手动改过的预设不显示，装了或者改过才会出现 | `squirrel.custom.yaml` 的 `app_options` |
-| 短语 | 自定义短语表格：短语、编码、权重，可以搜索。新装默认只有两组示例（演示同码多条怎么排序），不是雾儙拼音自带的那大一大份 | `custom_phrase.txt` |
-| 词库与部署 | 用户词库大小，同步文件夹（可以设到 iCloud 云盘）、立即同步、备份用户文件夹，部署状态和错误日志；卸载 ohmyrime | `installation.yaml` 的 `sync_dir` |
-| 关于 | 版本、检查更新并下载安装、已装的鼠须管和雾凇拼音版本、项目链接 | App 自己的偏好设置（上次检查更新的时间） |
-
-预览：顶部的候选框是鼠须管自己的候选框代码画的（`squirrel/sources` 编进了设置 App）。它用窗口里当前的设置，没保存的也算，所以和实际打字时一样，包括玻璃、字体和动效。
+`settings/Sources` 负责界面、配置和候选框预览。`tools/ripple/RippleApp.swift` 负责启动和页面组合，`Runtime.swift` 统一确定目录。安装器独立构建，设置应用不包含其他输入法的安装、更新或卸载程序。内置白霜拼音和迁移的雾凇拼音可共存，设置按启用的方案编辑相应补丁。
 
 ### 怎么写配置
 
@@ -274,143 +222,17 @@ patch:
   - 原来就在文件里的行就地修改。
   - 设回默认值时，App 自己加的项会删掉，你写的行会留着。
 - 写之前用 librime 自己的 YAML 解析器检查一遍，读不了就不写。
-- 每次打开 App 后第一次改动之前，原文件备份到 `~/Library/Application Support/鼠须管设置/Backups/<时间>/`，保留最近 20 次。
+- 每次打开 App 后第一次改动之前，原文件备份到 `~/Library/Application Support/Ripple/Backups/<时间>/`，保留最近 20 次。
 - 用文本编辑器改过配置，切回 App 时会自动重新读取。
 - 改动停手约 0.7 秒后保存，拖滑块也只算一次。
 
-### 怎么生效
+### 应用改动
 
-- 只改了外观（`style/…`、菜单栏图标、部署通知）时，鼠须管只重新生成 `build/squirrel.yaml`、重新载入外观，十几毫秒。Rime 不重启，各应用里打了一半的拼音和用 Shift 切换的中英状态都保留。
-- 其他改动通知鼠须管「安静地」重新部署（不弹通知）。和菜单里的「重新部署」一样，会重启 Rime、重开所有输入会话。
-  - 「雾凇拼音」页的改动约 0.2 秒。
-  - 「输入」页改的是所有方案共用的 `default.yaml`，每个方案都要重建，英文方案最慢，合计约 3 秒。
-  - 「应用」页的按应用选项只在打开输入会话时读取，所以也走这条路。
-- librime 按秒比较文件时间，同一秒内的第二次保存会被当成没改。所以 App 会等过了上次部署的那一秒再保存，必要时再请求一次。
-- 「短语」页有没填完的新短语时，`custom_phrase.txt` 不会写盘，是故意的（不写半成品）。这种情况工具栏不显示「保存中…」
-  （那样会一直转圈，像卡住了），而是显示「短语没填完」，点过去有个「去短语页看看」的按钮（`SettingsStore.incompletePhrases`）。
-- 鼠须管的 `--reload` 自己有一句注释：macOS 会挂起发给「不在前台」的 App 的分布式通知，靠 `deliverImmediately`
-  绕过去（鼠须管发给设置 App 的 `SquirrelDeployDidFinishNotification` 也这样发）。但 `deliverImmediately`
-  只保证发得出去，这台 App 自己如果被系统判定为「闲置太久」（App Nap），处理通知、甚至超时定时器本身都可能被
-  挂起——实测遇到过部署完成的消息迟迟收不到，工具栏卡在「保存中…」，退出重开这个 App 立刻恢复。
-  `Deployer` 现在在等鼠须管回应期间用 `ProcessInfo.beginActivity` 告诉系统「先别把我挂起」，回应或者 45
-  秒超时后再放开。
-- 再加一层保险：部署超过 8 秒还没等到回应（`Deployer.isSlow`），工具栏不再显示干转的「保存中…」，
-  而是橙色的「有点慢」，弹出的说明里点「重新部署」再问一次（改动不会丢）。真正的超时还是 45 秒。
-- 保存本身也怕挂起：`scheduleSave` 和「等上一次部署结束再存」的循环都加了
-  `ProcessInfo.beginActivity`，不然 App 退到后台被系统挂起时，Task 不恢复，文件就一直不写盘，
-  工具栏也就一直显示「保存中…」。另外每 60 秒有一道兜底：改动还没落盘就再存一次。
-- 排查用的日志：每次改动和保存的细节（哪个文件脏、部署到哪一步了、等待多久）都会写进
-  `~/Library/Application Support/鼠须管设置/diagnostics.log`（自动保留最近的大小）。
-  `SQUIRREL_SETTINGS_DIAG=<文件>` 可以换个地方写，同时把同样的内容也写进系统日志
-  （`OHMYRIME-DIAG` 前缀）。
-- 工具栏的「保存中…」靠 `SettingsStore.revision` 触发刷新，而 `revision` 只有 `changed()`
-  才加。**保存本身也要加**：文件写出去之后要告诉界面一声，不然界面还停在改动那一刻画的
-  「保存中…」，设置明明已经生效了，转圈却停不下来（`stateChanged()`）。
-
-原项目和鼠须管之间的接口：
-
-| 方向 | 内容 |
-|---|---|
-| 设置 App → 鼠须管 | 分布式通知 `SquirrelReloadNotification`。object 为空：照常部署；`"quiet"`：部署，不弹开始和成功通知；`"style"`：只重新载入外观 |
-| 鼠须管 → 设置 App | 分布式通知 `SquirrelDeployDidFinishNotification`，object 为 `success` / `failure` / `unchanged` / `reloaded`（只重新载入了外观） |
-| 菜单 | 「设置…」按 bundle ID `im.rime.ohmyrime.settings` 打开设置 App，没装时打开用户文件夹 |
-| 预览 | `SquirrelConfig.open(yaml:)` 从 YAML 文本读入配置 |
+外观修改通过 `com.hwen.Ripple.dev.ReloadNotification` 请求重载，其他改动请求重新部署。引擎通过 `com.hwen.Ripple.dev.DeployDidFinishNotification` 返回结果。设置保留等待超时和延迟保存机制，诊断日志位于 `~/Library/Application Support/Ripple/diagnostics.log`。用户配置和学习词库由引擎使用，设备标识文件 `installation.yaml` 由 librime 管理。
 
 ### 中文标点下 / 打成「、」
 
-- 写进 `default.custom.yaml` 的 `punctuator/half_shape/+`，只加 `'/': '、'` 这一项：`+` 是 Rime 的合并写法，rime-ice 原来的标点和其他改动都不动。
+- 写进 `default.custom.yaml` 的 `punctuator/half_shape/+`，只加 `'/': '、'` 这一项：`+` 是 Rime 的合并写法，方案原来的标点和其他改动都不动。
 - 不能按普通路径写：librime 用 `/` 分隔路径，键名是 `/` 的这一项读不回来（连 `config_get_cstring` 都取不到，只能枚举）。
   - 所以这一项以补丁文件的原文为准：`SettingsStore.isIdeaLine` 认 `'/': '、'` 这样的行，开关状态、增删都基于行文本（`PatchDocument.addMemberLine` / `removeMemberLines`）。
   - 用户自己在同一个合并项里加的标点会保留，关掉时只删 `/` 那一行。
-
-### 安装雾凇拼音
-
-- 没装雾凇拼音时，「雾凇拼音」页的按钮用 App 自带的那一份（`Payload/rime-ice.zip`），不用联网，几乎瞬间装好。装好后同一个位置变成「更新到最新版」，那才下载。
-- 按钮运行打包在 App 里的 `scripts/rime-ice.sh`，和命令行装的完全一样：先备份用户文件夹，再装雾凇拼音（不装它的 `squirrel.yaml`），保留你的 `*.custom.yaml`、用户词库和自定义短语。
-- 下载显示进度，可以取消。装好后设为默认方案并部署，第一次要编译词库，十几秒。
-- 下载不带自己的代理：curl 照用户环境里的 `https_proxy` 之类设置走，脚本不设置也不读取别的代理。
-- 下载缓存在 `~/Library/Caches/im.rime.ohmyrime.settings`。整个用户文件夹的备份每份约 16 MB，只保留最近 3 份。
-
-### 检查更新
-
-- 「关于」页和菜单里的「检查更新…」查 GitHub 的最新发布。逻辑照 `workspace/OpenMouse` 的做法：
-  - 对 `https://github.com/<仓库>/releases/latest` 发 HEAD 请求，GitHub 会 302 到 `/releases/tag/v0.2.0`，从落地 URL 里取版本号。不走 REST API，就不会被匿名 IP 的限流卡住。
-  - 版本按点分数字比较（`1.10.0` 比 `1.9.9` 新），`v` 前缀和 `-beta` 之类的后缀不影响。
-  - 落地 URL 必须是本仓库的 `https://github.com/…/releases/tag/…`，别的地址一律不认，防止代理或别的跳转变成「更新」。
-- 启动后每天自动查一次（上次检查时间存在 App 的偏好设置里），失败不打扰；手动检查才显示失败原因。
-- 有新版时：「关于」页显示版本对比，「设置」页顶部出现蓝色提示条。
-- 「下载并安装」依次做：
-  1. 下载 `releases/latest/download/ohmyrime.zip`（约 30 MB）；
-  2. 下载同目录的 `.sha256`，比对下载文件的 SHA-256，不一致就不装；
-  3. `ditto -x -k` 解压，比对解压出来的 App 版本号和发布版本；
-  4. `codesign --verify --deep --strict`：Apple 芯片只跑有签名的代码，签名不对就不装；
-  5. 在同一个文件夹里先把旧 App 改名让开，再把新的换进去，失败就换回来；
-  6. 启动新的 App，旧的退出。
-- 测这些：`SQUIRREL_SETTINGS_SELFTEST=update` 用真实网络查一次并打印结果；`SQUIRREL_SETTINGS_SELFTEST=update-install` 配 `OHMYRIME_UPDATE_SOURCE=<放了 zip 和 .sha256 的目录>`，在 App 的一份副本上走完下载、校验、解压、验签、替换，用来验证失败路径（改坏的校验值、对不上的版本、破坏的签名）。
-
-### 测试
-
-| 命令 | 检查什么 |
-|---|---|
-| `scripts/test-install.sh` | 安装、重装、卸载、`--purge`、`--no-rime-ice`、以及「App 里那一份」的 `install.sh`，都在 `build/install-test` 的假目录里做：不碰 `/Library/Input Methods`，不弹密码框，不动 `~/Library/Rime` |
-| `scripts/test-settings.sh` | 在 `~/Library/Rime` 的副本上跑模型测试（YAML 往返、逐行编辑、各页设置），再用 librime 部署这份副本，打字确认改动生效。还会用 `.cache/rime-ice/full.zip` 往空文件夹离线装一遍雾凇拼音。不碰真正的配置 |
-| `SQUIRREL_SETTINGS_SELFTEST=deploy …/SquirrelSettings` | 对正在用的鼠须管，把外观和每页候选数各改一个来回，确认外观改动只重新载入、Rime 日志里没有重启，文件最后恢复原样。要等 31 秒，glog 才把日志写出来 |
-| `SQUIRREL_SETTINGS_SELFTEST=update` | 用真实网络查一次 GitHub 的最新发布，打印结果（`upToDate` / `available` / `failed`） |
-| `SQUIRREL_SETTINGS_SELFTEST=update-install` | 配 `OHMYRIME_UPDATE_SOURCE=<目录>`（里面放 `ohmyrime.zip` 和 `.sha256`），在 App 的副本上走完下载、校验、验签、替换；用来验证失败路径 |
-| `SQUIRREL_SETTINGS_SELFTEST=install-ice`（或 `-offline`、`-cancel`） | 配合 `SQUIRREL_SETTINGS_USER_DIR=<副本>`，按页面上的按钮那样装雾凇拼音：下载、离线安装、中途取消 |
-| `SQUIRREL_SETTINGS_SNAPSHOT=<目录>` | 配合 `SQUIRREL_SETTINGS_USER_DIR=<副本>` 和 `SQUIRREL_SETTINGS_NO_DEPLOY=1`，截取每页的浅色、深色截图。只截这个 App 自己的窗口；`SQUIRREL_SETTINGS_SNAPSHOT_PAGES=input,ice` 只截部分页面；`welcome` 只截欢迎页的四步和浮在系统设置上的提示卡 |
-| `scripts/readme-shots.sh` | 重新生成 `docs/images/settings-*.png` 和 `install-*.png`（欢迎页）。用干净的用户文件夹（配置模板加离线安装的雾凇拼音），截图里没有个人数据；截图时窗口会切到最前面约 15 秒 |
-
-`…/SquirrelSettings` 指 `"/Applications/鼠须管设置.app/Contents/MacOS/SquirrelSettings"`。这些开关用环境变量传：用命令行参数时，AppKit 会把多出来的路径当成要打开的文件。
-
-## 雾凇拼音
-
-[雾凇拼音](https://github.com/iDvel/rime-ice) 是一整套 Rime 配置：词库、全拼和双拼方案、Lua 扩展脚本（日期、计算器、以词定字等）以及按键设置。
-
-```bash
-scripts/rime-ice.sh             # 下载最新版，备份 ~/Library/Rime 后安装，并通知鼠须管重新部署
-scripts/rime-ice.sh --offline   # 用 .cache 里上次下载的版本
-```
-
-和官方的「清空用户目录再复制」不同，这个脚本：
-- 保留 `*.custom.yaml`、用户词库和同步目录；
-- 不装雾凇拼音的 `squirrel.yaml`：外观沿用本 fork 的配置，因为卷轴模式要横排，而它默认竖排；
-- `custom_phrase.txt` 只在没有时才复制，用 `rime/custom_phrase.txt`（ohmyrime 自己的精简示例，两组六条），不用雾儙拼音自带的那份；
-- 每次安装前，把 `~/Library/Rime`（不含 `build/`）备份到 `.backup/Rime-<时间>.tar.gz`。
-
-脚本不设置也不读取代理：要的话自己 `export https_proxy=…`，curl 会用；断线会自动重试（`--retry-all-errors`）。
-
-三种用法：`rime-ice.sh`（下载最新版）、`--offline`（用 `.cache` 里上次下载的）、`--from <full.zip>`（用指定的一份，安装器就是这么用 App 自带的）。设置 App 运行它时，还用环境变量指定目录（`OHMYRIME_RIME_DIR`、`OHMYRIME_CACHE_DIR`、`OHMYRIME_BACKUP_DIR`、`OHMYRIME_TEMPLATES_DIR`、`OHMYRIME_NO_RELOAD`），说明见脚本开头。
-
-| 输入 | 结果 |
-|---|---|
-| 拼音后按 `[` / `]` | 以词定字：上屏当前词的第一个 / 最后一个字 |
-| `rq` `sj` `xq` `dt` `ts` | 日期、时间、星期、ISO 时间、时间戳 |
-| `nl` | 农历 |
-| `R123` | 数字和金额的大小写 |
-| `cC1+1` | 计算器 |
-| `U62fc` | Unicode 字符 |
-| `v` 开头 | 符号，见 `symbols_v.yaml` |
-| F4 或 Control+` | 方案选单：切换方案、简繁、全半角等 |
-
-- 翻页：有候选时用 Tab / Shift+Tab，由卷轴模式处理；`-` `=` 也可以，`,` `.` 不翻页。
-- 自定义短语：设置 App 的「短语」页，或直接编辑 `~/Library/Rime/custom_phrase.txt`。
-- 要用双拼：在设置 App 的「输入」页启用，或在 `default.custom.yaml` 的 `schema_list` 里加上对应方案（如 `double_pinyin_flypy`）。
-- 验证配置：`scripts/rime-smoke.sh` 把 `~/Library/Rime` 复制到 `build/rime-smoke`（不含用户词库），用本地 librime 重新部署，打印几组按键的结果和错误日志数量，不影响正在用的输入法。
-
-## 开发
-
-Ripple 使用[只读子模块流程](#跟踪-squirrel-上游)和独立测试脚本。下方为历史发布说明，不适用于 Ripple。
-
-## 发布
-
-1. 改版本号：`settings/Info.plist` 的 `CFBundleShortVersionString`。
-2. `scripts/build.sh`，跑一遍测试（`squirrel/tests/scroll_mode/run.sh`、`scripts/test-settings.sh`、`scripts/test-install.sh`），再运行 `scripts/package.sh`，得到 `build/dist/ohmyrime.zip` 和它的 sha256。
-3. 试装：`ditto -x -k` 解压，给 App 加上 `com.apple.quarantine` 模拟下载，双击打开，照欢迎页走一遍；也可以先 `open` 一份看被拦的样子。
-4. 打标签并发布：`git tag v<版本> && git push origin v<版本>`，然后 `gh release create v<版本> build/dist/ohmyrime.zip build/dist/ohmyrime.zip.sha256`。
-
-- 包里只有「鼠须管设置」：鼠须管和雾凇拼音在它的 `Contents/Resources/Payload` 里，打开 App 就装。App 约 30 MB。
-- 文件名不带版本号，`releases/latest/download/ohmyrime.zip` 永远是最新版，README 里只写这一条。版本号见 App 和发布页。
-- 只有 arm64，ad-hoc 签名，没有公证；所以第一次打开要在「隐私与安全性」里放行。要双击就能装，得买 Apple 开发者账号（每年 99 美元）签名并公证。
-- 用 `ditto -c -k --sequesterRsrc` 打包：扩展属性（包括鼠须管里 `rime-install` 的签名）放在 `__MACOSX` 里，双击解压和 `ditto -x` 都会还原。`package.sh` 会先解压一份 `Payload/Squirrel.zip` 检查签名。
-- GitHub 自动生成的「Source code」压缩包不含子模块，从源码构建要用 `git clone --recurse-submodules`。

@@ -17,11 +17,12 @@ if [ ! -f lib/librime.1.dylib ] || [ ! -d Frameworks/Sparkle.framework ] || [ ! 
   bash action-install.sh
 fi
 
-ice="$root/.cache/rime-ice/full.zip"
-if [ ! -f "$ice" ]; then
-  mkdir -p "$(dirname "$ice")"
-  curl -fL --retry 3 --connect-timeout 20 -o "$ice.part" https://github.com/iDvel/rime-ice/releases/latest/download/full.zip
-  unzip -tq "$ice.part"
-  mv "$ice.part" "$ice"
+frost="$root/.cache/rime-frost/rime-frost-schemas.zip"
+if [ ! -f "$frost" ]; then
+  mkdir -p "$(dirname "$frost")"
+  curl -fL --retry 3 --connect-timeout 20 -o "$frost.part" https://github.com/gaboolic/rime-frost/releases/latest/download/rime-frost-schemas.zip
+  unzip -tq "$frost.part"
+  mv "$frost.part" "$frost"
 fi
+if [[ "${1:-}" == --dependencies-only ]]; then exit 0; fi
 exec "$root/scripts/ripple.command" build

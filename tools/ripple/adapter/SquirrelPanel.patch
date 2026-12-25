@@ -201,7 +201,7 @@
      // Measure natural text height before constraining the panel.
      view.textContainer.size = NSSize(width: textWidth, height: .greatestFiniteMagnitude)
 
-@@ -374,6 +446,8 @@
+@@ -374,14 +446,16 @@
      view.textView.bounds.origin = .zero
 
      var contentRect = view.contentRect
@@ -210,6 +210,59 @@
 
      // Compute the largest size possible for a giant panel
      var naturalPanelSize = NSSize.zero
+     if vertical {
+       naturalPanelSize.width = contentRect.height + theme.edgeInset.height * 2
+-      naturalPanelSize.height = contentRect.width + theme.edgeInset.width * 2 + theme.pagingOffset
+-    } else {
+-      naturalPanelSize.width = contentRect.width + theme.edgeInset.width * 2 + theme.pagingOffset
++      naturalPanelSize.height = contentRect.width + theme.edgeInset.width * 2 + view.pagingOffset
++    } else {
++      naturalPanelSize.width = contentRect.width + theme.edgeInset.width * 2 + view.pagingOffset
+       naturalPanelSize.height = contentRect.height + theme.edgeInset.height * 2
+     }
+
+@@ -413,9 +487,9 @@
+
+         if vertical {
+           naturalPanelSize.width = contentRect.height + theme.edgeInset.height * 2
+-          naturalPanelSize.height = contentRect.width + theme.edgeInset.width * 2 + theme.pagingOffset
++          naturalPanelSize.height = contentRect.width + theme.edgeInset.width * 2 + view.pagingOffset
+         } else {
+-          naturalPanelSize.width = contentRect.width + theme.edgeInset.width * 2 + theme.pagingOffset
++          naturalPanelSize.width = contentRect.width + theme.edgeInset.width * 2 + view.pagingOffset
+           naturalPanelSize.height = contentRect.height + theme.edgeInset.height * 2
+         }
+       }
+@@ -444,9 +518,9 @@
+         } else {
+           contentRect.size.width = maxHeight
+           if vertical {
+-            naturalPanelSize.height = contentRect.width + theme.edgeInset.width * 2 + theme.pagingOffset
++            naturalPanelSize.height = contentRect.width + theme.edgeInset.width * 2 + view.pagingOffset
+           } else {
+-            naturalPanelSize.width = contentRect.width + theme.edgeInset.width * 2 + theme.pagingOffset
++            naturalPanelSize.width = contentRect.width + theme.edgeInset.width * 2 + view.pagingOffset
+           }
+         }
+       }
+@@ -456,7 +530,7 @@
+       if vertical {
+         // Anchor vertical panels on one side of the cursor to avoid jumping while typing.
+         if position.midY / screenRect.height >= 0.5 {
+-          panelRect.origin.y = position.minY - SquirrelTheme.offsetHeight - panelRect.height + theme.pagingOffset
++          panelRect.origin.y = position.minY - SquirrelTheme.offsetHeight - panelRect.height + view.pagingOffset
+         } else {
+           panelRect.origin.y = position.maxY + SquirrelTheme.offsetHeight
+         }
+@@ -466,7 +540,7 @@
+           panelRect.origin.x += preeditRect.height + theme.edgeInset.width
+         }
+       } else {
+-        panelRect.origin = NSPoint(x: position.minX - theme.pagingOffset, y: position.minY - SquirrelTheme.offsetHeight - panelRect.height)
++        panelRect.origin = NSPoint(x: position.minX - view.pagingOffset, y: position.minY - SquirrelTheme.offsetHeight - panelRect.height)
+       }
+
+       if panelRect.maxX > screenRect.maxX { panelRect.origin.x = screenRect.maxX - panelRect.width }
 @@ -478,38 +552,85 @@
        if panelRect.minY < screenRect.minY { panelRect.origin.y = screenRect.minY }
      }
@@ -272,8 +325,10 @@
      view.frame = subviewFrame
 
      var textFrame = subviewFrame
-     textFrame.size.width -= theme.pagingOffset
-     textFrame.origin.x += theme.pagingOffset
+-    textFrame.size.width -= theme.pagingOffset
+-    textFrame.origin.x += theme.pagingOffset
++    textFrame.size.width -= view.pagingOffset
++    textFrame.origin.x += view.pagingOffset
 +    if theme.liquidGlass && !vertical {
 +      // Optical alignment: the highlight stays centered on the line, the glyphs move.
 +      textFrame.origin.y += theme.baseOffset
@@ -287,8 +342,8 @@
      if theme.translucency {
 -      var backFrame = subviewFrame
 -      backFrame.size.width += theme.pagingOffset
-+      var backFrame = animating ? contentView!.bounds : subviewFrame
-+      backFrame.size.width += animating ? 0 : theme.pagingOffset
++      // The window already includes the paging column.
++      let backFrame = animating ? contentView!.bounds : subviewFrame
        back.frame = backFrame
        back.appearance = NSApp.effectiveAppearance
 -      back.isHidden = false
@@ -321,7 +376,7 @@
      let theme = view.currentTheme
      let text = NSMutableAttributedString(string: message, attributes: theme.attrs)
      text.addAttribute(.paragraphStyle, value: theme.paragraphStyle, range: NSRange(location: 0, length: text.length))
-@@ -549,10 +674,290 @@
+@@ -549,10 +674,291 @@
      text.addAttribute(.noBreak, value: true, range: range)
    }
 
@@ -420,7 +475,8 @@
 +      return limit
 +    }
 +    let theme = view.currentTheme
-+    return floor(screenRect.width * 0.9) - theme.edgeInset.width * 2 - theme.pagingOffset
++    let paging = page > 0 || !lastPage ? theme.pagingOffset : 0
++    return floor(screenRect.width * 0.9) - theme.edgeInset.width * 2 - paging
 +  }
 +
 +  /// The largest width for which the widths, each capped at it, add up to no more than total.

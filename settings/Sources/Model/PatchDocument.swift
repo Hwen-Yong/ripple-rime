@@ -1,6 +1,6 @@
 //
 //  PatchDocument.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  Edits the `patch:` map of a Rime *.custom.yaml file line by line, so that comments, blank
 //  lines and entries it does not touch stay exactly as they are.

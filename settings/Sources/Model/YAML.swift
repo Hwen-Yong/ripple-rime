@@ -1,6 +1,6 @@
 //
 //  YAML.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  YAML values as Rime reads them, parsed by librime itself (yaml-cpp) and written back as
 //  text for *.custom.yaml patches.

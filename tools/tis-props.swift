@@ -17,6 +17,7 @@ for includeAll in [false, true] {
   for source in list {
     let id: String = prop(source, kTISPropertyInputSourceID) ?? "?"
     guard patterns.isEmpty || patterns.contains(where: { id.lowercased().contains($0) }) else { continue }
+    if let icon: URL = prop(source, kTISPropertyIconImageURL) { print("图标", icon.path) }
     let name: String = prop(source, kTISPropertyLocalizedName) ?? "?"
     let type: String = prop(source, kTISPropertyInputSourceType) ?? "?"
     let bundle: String = prop(source, kTISPropertyBundleID) ?? "-"

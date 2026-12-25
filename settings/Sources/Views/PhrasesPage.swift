@@ -1,6 +1,6 @@
 //
 //  PhrasesPage.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  custom_phrase.txt: phrases pinned to the top for a code, such as an e-mail address.
 //

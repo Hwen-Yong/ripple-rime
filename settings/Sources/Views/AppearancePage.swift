@@ -1,6 +1,6 @@
 //
 //  AppearancePage.swift
-//  鼠须管设置
+//  Ripple 设置
 //
 //  The candidate panel: look, layout and scroll mode, fonts, sizes. squirrel.custom.yaml.
 //
@@ -15,6 +15,7 @@ struct AppearancePage: View {
       CandidatePreview()
       Form {
         lookSection
+        IconSection()
         layoutSection
         fontSection
         sizeSection
@@ -76,6 +77,7 @@ struct AppearancePage: View {
         Text("竖排").tag("vertical")
       }
       .pickerStyle(.segmented)
+      StepperRow(title: "每页候选数", value: store.binding(store.defaults, "menu/page_size", default: 5).asDouble, range: 1...10)
       Toggle("卷轴模式", isOn: store.binding(squirrel, "style/scroll_mode/enable", default: false))
         .disabled(!(isLinear && isHorizontal))
       if scrollModeOn && isLinear && isHorizontal {

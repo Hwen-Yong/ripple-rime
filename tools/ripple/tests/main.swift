@@ -13,6 +13,7 @@ import InputMethodKit
 // Main.swift is not compiled into the harness; provide the paths it normally defines.
 enum SquirrelApp {
   static let userDir = URL(fileURLWithPath: env("HARNESS_USER_DIR"), isDirectory: true)
+  static let stagingDir = userDir.appending(component: "build")
   static let appDir = URL(fileURLWithPath: env("HARNESS_APP_DIR"), isDirectory: true)
   static let logDir = URL(fileURLWithPath: env("HARNESS_LOG_DIR"), isDirectory: true)
 }
@@ -50,7 +51,7 @@ final class FakeClient: NSObject, IMKTextInput {
   func overrideKeyboard(withKeyboardNamed keyboardUniqueName: String!) {}
   func selectMode(_ modeIdentifier: String!) {}
   func supportsUnicode() -> Bool { true }
-  func bundleIdentifier() -> String! { "im.rime.ohmyrime.harness" }
+  func bundleIdentifier() -> String! { "com.hwen.Ripple.harness" }
   func windowLevel() -> CGWindowLevel { 0 }
   func supportsProperty(_ property: TSMDocumentPropertyTag) -> Bool { false }
   func uniqueClientIdentifierString() -> String! { "harness" }
@@ -175,7 +176,9 @@ func describe(_ title: String) -> PanelState {
 
 var snapshotCount = 0
 func snapshot(_ name: String) {
-  guard let view = panel.contentView else { return }
+  guard let content = panel.contentView else { return }
+  // Snapshot the unrotated window frame for vertical text.
+  let view = panel.vertical ? (content.superview ?? content) : content
   view.displayIfNeeded()
   guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
   view.cacheDisplay(in: view.bounds, to: rep)
@@ -396,8 +399,158 @@ if variant == "visual" {
   snapshot("visual-sentence")
   press(escape)
   panel.hide()
+  print("== V3. paging geometry and hit testing")
+  let pagingCases = [
+    ("linear", "horizontal", false, false), ("stacked", "horizontal", false, false),
+    ("linear", "horizontal", true, false), ("linear", "horizontal", true, true),
+    ("linear", "vertical", false, false), ("stacked", "vertical", false, false)
+  ]
+  for (layout, orientation, scroll, expanded) in pagingCases {
+    let config = SquirrelConfig()
+    precondition(config.open(yaml: """
+    style:
+      color_scheme: native
+      translucency: true
+      alpha: 0
+      show_paging: true
+      candidate_list_layout: \(layout)
+      text_orientation: \(orientation)
+      scroll_mode:
+        enable: \(scroll)
+      font_point: 16
+      label_font_point: 16
+      border_width: 9.5
+      border_height: 4.8
+      line_spacing: 9.6
+      corner_radius: 18
+    """))
+    panel.load(config: config, forDarkMode: false)
+    panel.load(config: config, forDarkMode: true)
+    config.close()
+    let view: SquirrelView = field(panel, "view")!
+    let back: NSView = field(panel, "back")!
+    let theme = view.currentTheme
+    precondition(theme.liquidGlass && theme.showPaging && panel.scrollModeActive == scroll && panel.vertical == (orientation == "vertical"))
+    let grid = expanded ? SquirrelScrollLayout(rowSize: 3, highlightedRow: 1, hasRowsAbove: false, hasRowsBelow: true, generation: 1) : nil
+    let words = expanded ? ["你好", "你号", "拟好", "泥好", "你还", "呢好"] : ["你好", "你号", "拟好"]
+    for (page, last) in [(0, false), (1, false), (1, true), (0, true)] {
+      let name = "\(orientation)-\(layout)-scroll\(scroll)-grid\(expanded)-p\(page)-last\(last)"
+      panel.update(preedit: "", selRange: .empty, caretPos: 0, candidates: words,
+                   comments: words.map { _ in "" }, labels: [], highlighted: words.count - 1,
+                   page: page, lastPage: last, scroll: grid, update: true)
+      snapshot(name)
+      let count = (page > 0 ? 1 : 0) + (last ? 0 : 1)
+      let offset = count == 0 ? 0 : theme.pagingOffset
+      let text = view.textView.frame
+      let physical = view.convert(view.bounds, to: nil)
+      let arrows = (view.layer?.sublayers?.dropFirst().flatMap { $0.sublayers ?? [] } ?? []).compactMap { $0 as? CAShapeLayer }
+      print("  \(name) panel=\(view.bounds.width) back=\(back.frame.width) text=\(text.minX)..\(text.maxX) content=\(view.contentRect.maxX)")
+      check(abs(back.frame.maxX - view.frame.maxX) < 0.1, "glass ends at the panel edge")
+      check(abs(physical.width - panel.frame.width) <= 1 && abs(physical.height - panel.frame.height) <= 1 &&
+            abs(physical.minX) <= 1 && abs(physical.minY) <= 1, "panel fits physical window")
+      check(abs(text.minX - view.frame.minX - offset) < 0.1 && abs(text.maxX - view.frame.maxX) < 0.1 &&
+            text.width + 0.5 >= view.contentRect.maxX + 2 * theme.edgeInset.width, "text and trailing padding fit")
+      let firstRange = view.convert(range: view.candidateRanges.first!)!
+      let firstRect = view.contentRect(range: firstRange)
+      let firstPoint = NSPoint(x: offset + theme.edgeInset.width + firstRect.midX, y: theme.edgeInset.height + firstRect.midY)
+      check(view.click(at: firstPoint).0 == 0, "first candidate hit target")
+      let lastRange = view.convert(range: view.candidateRanges.last!)!
+      let lastRect = view.contentRect(range: lastRange)
+      let point = NSPoint(x: offset + theme.edgeInset.width + lastRect.midX, y: theme.edgeInset.height + lastRect.midY)
+      check(view.click(at: point).0 == words.count - 1, "last candidate hit target")
+      check(arrows.count == count && arrows.allSatisfy { ($0.fillColor?.alpha ?? 0) > 0 }, "visible arrows")
+      let expectedHits = (last ? [] : [false]) + (page > 0 ? [true] : [])
+      let capsuleLeft = offset + theme.edgeInset.width - SquirrelTheme.highlightPadding
+      let hitLimit = theme.liquidGlass ? max(offset - theme.pagingCapsuleClearance, capsuleLeft) : offset
+      let hits = arrows.compactMap { arrow -> Bool? in
+        guard let rect = arrow.path?.boundingBoxOfPath, view.bounds.contains(rect), rect.maxX <= hitLimit else { return nil }
+        return view.click(at: NSPoint(x: rect.midX, y: rect.midY)).2
+      }
+      check(hits == expectedHits, "paging hit targets")
+      if count > 0 {
+        let rowHeight = firstRect.height + theme.linespace
+        let midY = theme.edgeInset.height + firstRect.height / 2
+        let topProbe = max(1, midY - rowHeight / 3)
+        let bottomProbe = min(view.bounds.maxY - 1, midY + rowHeight / 3)
+        let expandedHits = zip(arrows, expectedHits).allSatisfy { arrow, isUp in
+          guard let rect = arrow.path?.boundingBoxOfPath else { return false }
+          let leftProbe = NSPoint(x: max(1, rect.minX - 2), y: rect.midY)
+          let rightProbe = NSPoint(x: min(hitLimit - 0.5, rect.maxX + 2), y: rect.midY)
+          let edgeProbe = NSPoint(x: rect.midX, y: isUp ? topProbe : bottomProbe)
+          return view.click(at: leftProbe).2 == isUp &&
+                 view.click(at: rightProbe).2 == isUp &&
+                 view.click(at: edgeProbe).2 == isUp
+        }
+        check(expandedHits, "preserved paging hit area around shrunk arrows")
+        if page == 0 {
+          check(view.click(at: NSPoint(x: hitLimit / 2, y: topProbe)).2 == nil, "disabled up half ignores clicks")
+        }
+        if last {
+          check(view.click(at: NSPoint(x: hitLimit / 2, y: bottomProbe)).2 == nil, "disabled down half ignores clicks")
+        }
+      }
+    }
+    panel.hide()
+  }
+  print("== V4. paging arrows follow candidates as border_width changes")
+  var v4Arrows = [(bw: Double, rect: CGRect, capsuleGap: CGFloat)]()
+  for borderWidth in [2.0, 9.5, 18.0] {
+    let config = SquirrelConfig()
+    precondition(config.open(yaml: """
+    style:
+      color_scheme: native
+      translucency: true
+      alpha: 0
+      show_paging: true
+      candidate_list_layout: linear
+      text_orientation: horizontal
+      font_point: 16
+      label_font_point: 16
+      border_width: \(borderWidth)
+      border_height: 4.8
+      line_spacing: 9.6
+      corner_radius: 18
+    """))
+    panel.load(config: config, forDarkMode: false)
+    panel.load(config: config, forDarkMode: true)
+    config.close()
+    panel.update(preedit: "", selRange: .empty, caretPos: 0, candidates: ["你好", "你号", "拟好"],
+                 comments: ["", "", ""], labels: [], highlighted: 0,
+                 page: 1, lastPage: false, scroll: nil, update: true)
+    snapshot("horizontal-linear-bw\(Int(borderWidth))-h0")
+    let view: SquirrelView = field(panel, "view")!
+    let arrows = (view.layer?.sublayers?.dropFirst().flatMap { $0.sublayers ?? [] } ?? []).compactMap { $0 as? CAShapeLayer }
+    if let rect = arrows.first?.path?.boundingBoxOfPath,
+       let capsule = view.highlightCapsule(for: view.candidateRanges[0], at: 0) {
+      let capsuleGap = (capsule.minX + view.pagingOffset) - rect.maxX
+      v4Arrows.append((borderWidth, rect, capsuleGap))
+      check(capsuleGap > 0 && abs(capsuleGap - view.currentTheme.pagingRightPadding) < 0.1,
+            "arrow keeps fixed gap to highlight capsule (border_width=\(borderWidth))")
+      check(view.click(at: NSPoint(x: rect.midX, y: rect.midY)).2 == false, "down arrow hit works (border_width=\(borderWidth))")
+      let firstRange = view.convert(range: view.candidateRanges[0])!
+      let firstRect = view.contentRect(range: firstRange)
+      let c0 = NSPoint(x: view.pagingOffset + view.currentTheme.edgeInset.width + firstRect.midX,
+                       y: view.currentTheme.edgeInset.height + firstRect.midY)
+      check(view.click(at: c0).0 == 0, "first candidate hit works (border_width=\(borderWidth))")
+      if arrows.count == 2, let upRect = arrows[1].path?.boundingBoxOfPath {
+        check(abs(rect.minY - upRect.maxY - SquirrelTheme.pagingArrowGap) < 0.1,
+              "vertical gap between arrows matches pagingArrowGap (border_width=\(borderWidth))")
+      }
+    }
+    panel.hide()
+  }
+  if v4Arrows.count == 3 {
+    let bw2 = v4Arrows[0], bw9 = v4Arrows[1], bw18 = v4Arrows[2]
+    check(abs(bw2.rect.width - bw9.rect.width) < 0.01 && abs(bw9.rect.width - bw18.rect.width) < 0.01 &&
+          abs(bw2.rect.height - bw9.rect.height) < 0.01 && abs(bw9.rect.height - bw18.rect.height) < 0.01,
+          "changing border_width keeps arrow size unchanged")
+    check(abs(bw2.capsuleGap - bw9.capsuleGap) < 0.1 && abs(bw9.capsuleGap - bw18.capsuleGap) < 0.1,
+          "arrow stays locked at fixed gap to candidates across border_width")
+    check(abs((bw18.rect.minX - bw9.rect.minX) - (18.0 - 9.5)) < 0.1,
+          "outer left margin grows 1:1 with border_width")
+  }
   rimeAPI.finalize()
-  exit(0)
+  exit(failures == 0 ? 0 : 1)
 }
 
 print("== 1. collapsed")

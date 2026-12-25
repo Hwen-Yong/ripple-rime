@@ -1,9 +1,8 @@
 //
 //  SettingsStore.swift
-//  鼠须管设置
+//  Ripple 设置
 //
-//  What the views edit: Squirrel's, the default and the schemas' configs, custom phrases and
-//  installation.yaml. Changes are saved shortly after the last one, then Squirrel deploys.
+//  What the views edit: Squirrel's, the default and the schemas' configs, custom phrases. Changes are saved shortly after the last one, then Squirrel deploys.
 //
 
 import AppKit
@@ -15,9 +14,8 @@ final class SettingsStore {
   let squirrel: ConfigFile
   let defaults: ConfigFile
   let phrases: PhraseBook
-  let installation: InstallationFile
   let deployer = Deployer()
-  let iceInstaller = RimeIceInstaller()
+  let grammarInstaller = GrammarModelInstaller()
   private(set) var schemas: [SchemaInfo] = []
   /// Bumped on every change, so that views reading settings refresh.
   private(set) var revision = 0
@@ -29,16 +27,35 @@ final class SettingsStore {
   nonisolated(unsafe) static var fallbackDelay: Double = 10
   @ObservationIgnored private var schemaFiles: [String: ConfigFile] = [:]
   @ObservationIgnored private var saveTask: Task<Void, Never>?
-  @ObservationIgnored private var installingIce = false
+  @ObservationIgnored private var prewarmed = false
+  @ObservationIgnored private var schemaFingerprint: [String: Date?] = [:]
+  @ObservationIgnored var grammarModelCache: (revision: Int, path: String, size: Int64?)?
+  @ObservationIgnored var schemasByCategoryCache: (revision: Int, map: [SchemaCategory: [SchemaInfo]])?
+  @ObservationIgnored var appsCache: (revision: Int, list: [AppEntry])?
   @ObservationIgnored private let backupStamp: String
 
   init() {
     squirrel = ConfigFile(id: "squirrel")
     defaults = ConfigFile(id: "default")
     phrases = PhraseBook(url: RimePaths.userDir.appending(component: "custom_phrase.txt"))
-    installation = InstallationFile()
     backupStamp = Self.stamp()
+    schemaFingerprint = SchemaInfo.fingerprint()
     schemas = SchemaInfo.discover()
+  }
+
+  /// Warms up primary schema configs right after the first frame paints so the first click on
+  /// 「拼音方案」 does not stall parsing rime_frost.schema.yaml synchronously.
+  func prewarmAsync() {
+    guard !prewarmed else { return }
+    prewarmed = true
+    Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(150))
+      guard let self else { return }
+      for id in self.iceSchemas {
+        _ = self.schema(id)
+        await Task.yield()
+      }
+    }
   }
 
   /// A backup folder's name: "20261019-232404".
@@ -112,26 +129,19 @@ final class SettingsStore {
     revision += 1
   }
 
-  /// The state that matters for saving, appended to a log: to find out why the toolbar says
-  /// 「保存中」 forever. It always goes to the app's support folder; SQUIRREL_SETTINGS_DIAG=<file>
-  /// changes where, and turns the copy in the system log on.
+  /// Record save and deployment state for diagnosing stalled saves.
   private func diagnose(_ what: String) {
-    let path = ProcessInfo.processInfo.environment["SQUIRREL_SETTINGS_DIAG"]
-      ?? RimePaths.supportDir.appending(component: "diagnostics.log").path
+    let path = RimePaths.supportDir.appending(component: "diagnostics.log").path
     let dirty = allFiles.filter(\.isDirty).map { $0.fileName }
     let problems = allFiles.compactMap { $0.problem }
     var line = "\(Date().formatted(date: .omitted, time: .standard)) \(what)"
     line += " rev=\(revision) dirty=\(dirty.isEmpty ? "-" : dirty.joined(separator: ","))"
-    line += " phrases=\(phrases.isDirty) install=\(installation.isDirty)"
+    line += " phrases=\(phrases.isDirty)"
     line += " deploy=\(deployer.state) slow=\(deployer.isSlow) lastFinish=\(deployer.lastFinish.map { $0.formatted(date: .omitted, time: .standard) } ?? "-")"
     line += " nextSafe=\(deployer.nextSafeSave.map { String(format: "%.2f", $0.timeIntervalSinceNow) } ?? "-")"
-    line += " iceRunning=\(iceInstaller.isRunning)"
     line += " err=\(saveError ?? "-")"
     if !problems.isEmpty { line += " problem=\(problems.joined(separator: ";"))" }
     line += "\n"
-    if ProcessInfo.processInfo.environment["SQUIRREL_SETTINGS_DIAG"] != nil {
-      NSLog("OHMYRIME-DIAG %@", line)
-    }
     let url = URL(fileURLWithPath: path)
     try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     if let handle = FileHandle(forWritingAtPath: path) {
@@ -213,8 +223,8 @@ final class SettingsStore {
     diagnose("saveNow(enter)")
     saveTask?.cancel()
     saveTask = nil
-    // Not while rime-ice is copied in either: Squirrel would deploy a half-copied folder.
-    if !immediately && deploysAfterSaving && (deployer.state == .deploying || deployer.nextSafeSave != nil || iceInstaller.isRunning) {
+    // Not while a schema or model archive is being copied in either: Squirrel would deploy a half-copied folder.
+    if !immediately && deploysAfterSaving && (deployer.state == .deploying || deployer.nextSafeSave != nil || grammarInstaller.isRunning) {
       let wait = max(0.25, deployer.nextSafeSave?.timeIntervalSinceNow ?? 0)
       // The app must not be suspended while it waits (see beginSaveActivity).
       beginSaveActivity()
@@ -242,7 +252,7 @@ final class SettingsStore {
   /// restarting Rime. App options are not: Squirrel applies them when it opens an input session.
   var onlyLookChanged: Bool {
     guard squirrel.isDirty, !defaults.isDirty, !schemaFiles.values.contains(where: \.isDirty),
-          !phrases.isDirty, !installation.isDirty else { return false }
+          !phrases.isDirty else { return false }
     let keys = squirrel.changedKeys
     return !keys.isEmpty && keys.allSatisfy(Self.isLookKey)
   }
@@ -262,9 +272,6 @@ final class SettingsStore {
       }
       if try phrases.save(backupStamp: backupStamp) {
         saved.append(phrases.url)
-      }
-      if try installation.save(backupStamp: backupStamp) {
-        saved.append(installation.url)
       }
       saveError = nil
     } catch {
@@ -300,7 +307,7 @@ final class SettingsStore {
 
   var hasUnsavedChanges: Bool {
     _ = revision
-    return allFiles.contains(where: \.isDirty) || phrases.isDirty || installation.isDirty
+    return allFiles.contains(where: \.isDirty) || phrases.isDirty
   }
 
   /// A phrase added (or edited) but not finished (missing text or code): custom_phrase.txt is
@@ -316,26 +323,7 @@ final class SettingsStore {
     _ = revision
     var names = allFiles.filter(\.isDirty).map(\.fileName)
     if phrases.isDirty { names.append("custom_phrase.txt") }
-    if installation.isDirty { names.append("installation.yaml") }
     return names
-  }
-
-  /// Drops the changes not saved yet: uninstalling deletes the user folder, and saving them when
-  /// the app quits would bring it back.
-  func discardUnsavedChanges() {
-    saveTask?.cancel()
-    saveTask = nil
-    endSaveActivity()
-    for file in allFiles where file.isDirty {
-      file.reload()
-    }
-    if phrases.isDirty {
-      phrases.reload()
-    }
-    if installation.isDirty {
-      installation.reload()
-    }
-    revision += 1
   }
 
   func redeploy() {
@@ -346,7 +334,17 @@ final class SettingsStore {
     }
   }
 
-  /// Picks up edits made elsewhere (in a text editor) when the app comes back to the front.
+  /// Re-read user files and schema metadata after migration.
+  func reloadAfterMigration() {
+    for file in allFiles { file.reload() }
+    phrases.reload()
+    schemas = SchemaInfo.discover()
+    schemaFingerprint = SchemaInfo.fingerprint()
+    schemasByCategoryCache = nil
+    grammarModelCache = nil
+    revision += 1
+  }
+
   func reloadChangedFiles() {
     var reloaded = false
     for file in allFiles where !file.isDirty && file.changedOnDisk {
@@ -357,26 +355,24 @@ final class SettingsStore {
       phrases.reload()
       reloaded = true
     }
-    if !installation.isDirty && installation.changedOnDisk {
-      installation.reload()
+    let nextFingerprint = SchemaInfo.fingerprint()
+    if nextFingerprint != schemaFingerprint {
+      schemaFingerprint = nextFingerprint
+      schemas = SchemaInfo.discover()
+      schemasByCategoryCache = nil
       reloaded = true
     }
-    schemas = SchemaInfo.discover()
+    grammarModelCache = nil
     if reloaded {
       revision += 1
     }
   }
 
-  // MARK: rime-ice
+  // MARK: rime-frost / rime-ice
 
-  /// Whether rime-ice is in the user folder.
+  /// Whether rime-frost (or legacy rime-ice) is available in user or bundled data.
   var iceInstalled: Bool {
-    schemas.contains { $0.id == "rime_ice" && !$0.bundled }
-  }
-
-  /// rime-ice's version (its schema's), when it is installed.
-  var iceVersion: String? {
-    schemas.first { $0.id == "rime_ice" && !$0.bundled }?.version
+    schemas.contains { $0.id == "rime_frost" || $0.id == "rime_ice" }
   }
 
   /// Enabled schemas without a schema file: Rime cannot load them.
@@ -391,50 +387,57 @@ final class SettingsStore {
     return !enabled.isEmpty && missingSchemas.count == enabled.count
   }
 
-  /// Schemas that come with rime-ice.
+  /// Schemas that come with rime-frost or rime-ice.
   nonisolated static func isIceSchema(_ id: String) -> Bool {
-    ["rime_ice", "t9", "melt_eng", "radical_pinyin"].contains(id) || id.hasPrefix("double_pinyin")
+    ["rime_frost", "rime_ice", "t9", "melt_eng", "melt_eng_t9", "radical_pinyin"].contains(id)
+      || id.hasPrefix("rime_frost_")
+      || id.hasPrefix("double_pinyin")
   }
 
-  /// Installs rime-ice, or updates it, with the bundled scripts/rime-ice.sh; then makes it the
-  /// default schema if it was not enabled, and deploys (the first deploy builds its dictionaries).
-  func installRimeIce(from source: RimeIceInstaller.Source = .download) async {
-    guard !installingIce else { return }
-    installingIce = true
-    defer { installingIce = false }
-    let wasInstalled = iceInstalled
-    let before = iceVersion
-    iceInstaller.willRun()
-    // Edits still waiting for the save delay go in first, so that the backup and the deploy take
-    // them; not in the second of the last deploy, or Rime would take the file for unchanged.
-    saveTask?.cancel()
-    saveTask = nil
-    await waitUntilSavingIsSafe()
-    let written = writeChanges()
-    let installed = await iceInstaller.run(from: source, backupDir: RimePaths.backupDir.appending(component: Self.stamp()))
-    ConfigFile.pruneFolderBackups(keeping: 3)
-    ConfigFile.pruneBackups(keeping: 20)
-    reloadChangedFiles()
-    guard installed, iceInstalled else {
-      if !written.isEmpty && deploysAfterSaving {
-        deployer.deploy(saved: written)
-      }
-      return
-    }
-    if !enabledSchemas.contains("rime_ice") {
-      setEnabledSchemas(["rime_ice"] + enabledSchemas)
-    }
-    let version = iceVersion.map { "（\($0)）" } ?? ""
-    if !wasInstalled {
-      iceInstaller.summary = "已安装雾凇拼音\(version)"
-    } else if let before, let after = iceVersion, before != after {
-      iceInstaller.summary = "已更新雾凇拼音：\(before) → \(after)"
-    } else if source == .download {
-      iceInstaller.summary = "已更新到最新发布版\(version)"
+  /// Downloads the octagram grammar model into the user folder, enables it, and deploys.
+  func downloadAndEnableGrammarModel(from url: URL = SettingsStore.grammarModelURL) async {
+    guard !grammarInstaller.isRunning else { return }
+    let ok = await grammarInstaller.download(from: url, to: grammarModelFileURL)
+    guard ok else { return }
+    setGrammarModelEnabled(true)
+    if deploysAfterSaving {
+      await deployNow(timeout: 120)
     } else {
-      iceInstaller.summary = "已重新安装\(version)"
+      _ = writeChanges()
+      revision += 1
     }
-    await deployNow(timeout: 120)
+  }
+
+  /// Imports a local `.gram` file into the user folder, enables it, and deploys.
+  func importGrammarModel(from sourceURL: URL) async {
+    guard !grammarInstaller.isRunning else { return }
+    let ok = await grammarInstaller.importFile(from: sourceURL, to: grammarModelFileURL)
+    guard ok else { return }
+    setGrammarModelEnabled(true)
+    if deploysAfterSaving {
+      await deployNow(timeout: 120)
+    } else {
+      _ = writeChanges()
+      revision += 1
+    }
+  }
+
+  /// Disables the grammar patch, deletes the local `.gram` file, and deploys.
+  func removeGrammarModel() async {
+    guard !grammarInstaller.isRunning else { return }
+    if grammarModelEnabled {
+      setGrammarModelEnabled(false)
+    }
+    try? FileManager.default.removeItem(at: grammarModelFileURL)
+    grammarInstaller.clearResumeData()
+    grammarInstaller.reset()
+    revision += 1
+    if deploysAfterSaving {
+      await deployNow(timeout: 60)
+    } else {
+      _ = writeChanges()
+      revision += 1
+    }
   }
 }
 
@@ -449,6 +452,21 @@ struct SchemaInfo: Identifiable, Hashable {
   var version: String?
   /// Enabled, but there is no schema file for it.
   var missing = false
+
+  /// Lightweight mtime snapshot of all `*.schema.yaml` files so activation checks skip re-parsing
+  /// every schema file when nothing changed on disk.
+  static func fingerprint() -> [String: Date?] {
+    var result = [String: Date?]()
+    let manager = FileManager.default
+    for folder in [RimePaths.sharedDir, RimePaths.userDir] {
+      let files = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
+      for file in files where file.hasSuffix(".schema.yaml") {
+        let path = folder.appending(component: file).path
+        result[path] = (try? manager.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+      }
+    }
+    return result
+  }
 
   /// The schemas in the user folder and in Squirrel; the user's copy wins.
   static func discover() -> [SchemaInfo] {
@@ -479,58 +497,5 @@ struct SchemaInfo: Identifiable, Hashable {
       end += 1
     }
     return RimeYAML.parse(lines[start..<end].joined(separator: "\n"))?["schema"]
-  }
-}
-
-// MARK: - installation.yaml
-
-/// librime's installation.yaml, for sync_dir.
-final class InstallationFile {
-  let url = RimePaths.userDir.appending(component: "installation.yaml")
-  private(set) var document = PatchDocument(text: "", topLevel: true)
-  private var savedText = ""
-  private var loadedDate: Date?
-
-  init() {
-    reload()
-  }
-
-  func reload() {
-    document = PatchDocument(text: (try? String(contentsOf: url, encoding: .utf8)) ?? "", topLevel: true)
-    savedText = document.text
-    loadedDate = modificationDate
-  }
-
-  private var modificationDate: Date? {
-    (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
-  }
-
-  var changedOnDisk: Bool { modificationDate != loadedDate }
-  var isDirty: Bool { document.text != savedText }
-
-  var installationID: String? { document.value("installation_id")?.scalar }
-
-  /// Where 「同步用户数据」 writes; the sync folder in the user folder unless set.
-  var syncDir: String? {
-    get { document.value("sync_dir")?.scalar }
-    set {
-      if let newValue, !newValue.isEmpty {
-        try? document.set("sync_dir", .scalar(newValue))
-      } else {
-        try? document.remove("sync_dir")
-      }
-    }
-  }
-
-  @discardableResult
-  func save(backupStamp: String) throws -> Bool {
-    guard isDirty else { return false }
-    let text = document.text
-    guard RimeYAML.isValid(text) else { throw SettingsError.invalidYAML(url.lastPathComponent) }
-    ConfigFile.backUp(url, stamp: backupStamp)
-    try text.write(to: url, atomically: true, encoding: .utf8)
-    savedText = text
-    loadedDate = modificationDate
-    return true
   }
 }

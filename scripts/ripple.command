@@ -18,15 +18,22 @@ fi
 case "${1:-run}" in
   test|stop|status) exec "$dev/control" "$1" ;;
   run|build)
-    for dep in squirrel/lib/librime.1.dylib squirrel/Frameworks/Sparkle.framework squirrel/data/plum/default.yaml squirrel/data/opencc/t2s.json .cache/rime-ice/full.zip; do
+    for dep in squirrel/lib/librime.1.dylib squirrel/Frameworks/Sparkle.framework squirrel/data/plum/default.yaml squirrel/data/opencc/t2s.json .cache/rime-frost/rime-frost-schemas.zip; do
       [[ -e "$dep" ]] || { echo "缺少 $dep，请参阅 docs/development.md 的 Ripple 部分"; exit 1; }
     done
     "$dev/control" stop
+    if [[ -L "$dev/RippleIME.app" ]]; then python3 tools/ripple/seed.py; fi
     python3 tools/ripple/build.py
+    scripts/ripple-upgrade-data.sh
     [[ "${1:-run}" == build ]] && exit 0
     ;;
   open) ;;
   *) echo "用法：$0 [run|build|open|stop|status|test]"; exit 64 ;;
 esac
-open -g "$dev/RippleIME.app"
+engine="$dev/RippleIME.app"
+if [[ -L "$engine" ]]; then
+  "$dev/register" refresh
+  engine="$HOME/Library/Input Methods/RippleIME.app"
+fi
+open -g "$engine"
 open "$dev/Ripple 设置.app"
