@@ -4,7 +4,15 @@ Ripple 是一款基于 Rime 的 macOS 中文输入法，内置白霜拼音和独
 
 **运行环境**　Apple 芯片 Mac · macOS 14 或更高版本
 
-[安装与启用](#安装与启用) · [从 Rime 迁移](#从-rime-迁移) · [从源码运行](#从源码运行) · [开发文档](docs/development.md)
+[下载 v0.1.0 预发布版](https://github.com/Hwen-Yong/ripple-rime/releases/tag/v0.1.0) · [安装与启用](#安装与启用) · [从 Rime 迁移](#从-rime-迁移) · [从源码运行](#从源码运行) · [开发文档](docs/development.md)
+
+## 界面预览
+
+| 单行候选与外观设置 | 按 Tab 展开多行候选 |
+| :---: | :---: |
+| ![浅色外观下的单行候选和输入源图标设置](docs/images/appearance.png) | ![卷轴模式下展开的多行候选](docs/images/expanded.png) |
+| **拼音方案与辅助码** | **中英切换与翻页快捷键** |
+| ![深色外观下的白霜拼音和辅助码设置](docs/images/pinyin.png) | ![深色外观下的快捷键设置](docs/images/keys.png) |
 
 ## 用 Ripple 输入
 
@@ -21,11 +29,11 @@ Ripple 是一款基于 Rime 的 macOS 中文输入法，内置白霜拼音和独
 
 ## 安装与启用
 
-正式安装包包含引擎、词典和设置应用，基本输入可离线使用，无需安装 Xcode、Homebrew、Python 或鼠须管。
+[下载安装包](https://github.com/Hwen-Yong/ripple-rime/releases/download/v0.1.0/Ripple-0.1.0-arm64-presets-local.dmg) · [SHA-256 校验文件](https://github.com/Hwen-Yong/ripple-rime/releases/download/v0.1.0/Ripple-0.1.0-arm64-presets-local.dmg.sha256) · [所有版本](https://github.com/Hwen-Yong/ripple-rime/releases)
 
-**当前处于开发阶段。** 正式安装包以 [GitHub Releases](https://github.com/Hwen-Yong/ripple-rime/releases) 为准。若尚无签名并公证的 DMG，可按下方说明从源码运行。文件名带 `-local` 的磁盘映像仅供本地测试。
+> **v0.1.0 是预发布版。** 安装包仅做了本地临时签名，尚无 Developer ID 签名和 Apple 公证，macOS 可能阻止打开。安装包内含引擎、词典和设置应用，基本输入可离线使用，无需安装 Xcode、Homebrew、Python 或鼠须管。
 
-1. 打开 `Ripple-版本号-arm64.dmg`，双击「安装涟漪输入法」，点击「安装」。
+1. 打开下载的 DMG，双击「安装涟漪输入法」，点击「安装」。
 2. 打开「系统设置 → 键盘 → 文本输入 → 编辑」，点击「＋」，在「简体中文」下添加「涟漪输入法 · 简体」。若列表还未更新，注销后重新登录。
 3. 从菜单栏切换到涟漪输入法。首次使用时请等待词典索引生成，再输入 `nihao` 试试。
 4. 从输入法菜单打开「涟漪输入法设置…」，或打开个人目录下的 `~/Applications/Ripple 设置.app`。
